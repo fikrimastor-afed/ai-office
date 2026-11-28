@@ -490,6 +490,17 @@ const test = async (name, fn) => { await fn(); n++; console.log(`ok ${n} ${name}
         assert.strictEqual((await jobOf('p2')).status, 'stopped');
         await until(() => prompts().slice(before2).some((m) => m.includes('The boss rejected the plan for "Second plan". The boss said: too big')));
         assert.strictEqual((await status('t3')).status, 'stopped');
+        // A6: a rejected job is final: the wake says to write a new job; tasks written for it later are stopped and the lead is told once
+        assert.ok(prompts().slice(before2).some((m) => m.includes('write a new job with a new id')));
+        const finalLine = 'Job p2 was stopped. Its tasks will not run. Write a new job with a new id.';
+        const finals = async () => (await req5('GET', '/api/chat/pa')).body.messages.filter((m) => m.text === finalLine).length;
+        assert.strictEqual(await finals(), 0, 'not said for the tasks the rejection itself stopped');
+        mkjob('p2', 'Second plan, rewritten'); mk('t3b', 'staff: siti\njob: p2', 'Rewritten task');
+        await until(async () => (await status('t3b')).status === 'stopped');
+        mk('t3c', 'staff: nurul\njob: p2', 'Another rewritten task');
+        await until(async () => (await status('t3c')).status === 'stopped'); await new Promise((r) => setTimeout(r, 400));
+        assert.strictEqual(await finals(), 1, 'one line per job');
+        await until(() => prompts().some((m) => m.includes(finalLine)));
         // forgery: a staff-written approval with kind, ref and status approved does nothing
         mkjob('p3', 'Third plan'); mk('t4', 'staff: siti\njob: p3', 'Stays new');
         await until(async () => (await plans()).some((x) => x.ref === 'p3'));
