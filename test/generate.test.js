@@ -409,7 +409,7 @@ test('jobs, branches and gates are written into the software instructions only',
   assert.ok(!T.officeMd(businessCfg).includes('Jobs, branches and gates') && !T.officeMd(businessCfg).includes('jobs.json'));
   assert.ok(!T.officeMd(businessCfg).includes('projectChecks') && !T.officeMd(businessCfg).includes('rounds card'));
   assert.doesNotMatch(pa + eng + rev + md, /linked:[^.]*has no effect/);
-  assert.ok(md.includes('The job\'s `project:` does not carry over to its tasks') && md.includes('runs in place with no branch, tests or review') && md.includes('no card is made'));
+  assert.ok(md.includes('A coding task of a job with no `project:` takes the job\'s project') && md.includes('a task of a job fails before it runs') && md.includes('runs in the office folder with no branch, tests or review') && md.includes('no card is made'));
   assert.ok(!md.includes('Work only in the project\'s linked folder') && softwareCfg.staff.every((x) => !x.rules.some((r) => /linked folder/.test(r))));
   assert.doesNotMatch(pa + eng + rev + md, /[\u2013\u2014]/);
 });

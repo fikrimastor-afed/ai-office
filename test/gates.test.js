@@ -1720,6 +1720,30 @@ const t = setInterval(() => { if (fs.existsSync(${JSON.stringify(pidFile)}) && O
     assert.strictEqual(show(d, 'office/j1:one.txt'), 'from a1');
   });
 
+  await test('A7: a coding task of a job never runs without its gates; a small one says it ran in the office folder', async () => {
+    const { e, d, p, s } = wave('wa7');
+    const { NO_PROJECT, IN_PLACE } = require('../lib/gates');
+    e.job('j1', p); e.jobs.setStatus('j1', 'approved');
+    e.put('a1', `staff: ${s[0]}\njob: j1\nkind: code`, 'No project line A7a\nWRITE one.txt from a1'); // takes the job's project from the office's record
+    e.tasks.scan(); await until(() => over(e, 'a1'), 30000);
+    assert.strictEqual(e.status('a1'), 'done', e.tasks.read('a1').result);
+    assert.strictEqual(e.tasks.read('a1').project, p); assert.strictEqual(show(d, 'office/j1:one.txt'), 'from a1');
+    fs.writeFileSync(path.join(e.dir, 'jobs', 'j1.md'), '---\nproject: other\n---\nJob j1\n'); e.jobs.sync(); // an edit after the OK changes nothing
+    assert.strictEqual(e.jobs.get('j1').project, p);
+    e.job('j2', ''); e.jobs.setStatus('j2', 'approved');
+    e.put('a2', `staff: ${s[0]}\njob: j2\nkind: code`, 'No project at all A7b\nWRITE two.txt x');
+    const plain = path.join(tmp, 'wa7-plain'); fs.mkdirSync(plain); const pp = project(e, 'wa7 plain', plain);
+    e.put('a3', `staff: ${s[0]}\njob: j2\nkind: code\nproject: ${pp}`, 'Not a repo A7c\nWRITE three.txt x');
+    e.tasks.scan(); await until(() => over(e, 'a2') && over(e, 'a3'));
+    assert.strictEqual(e.status('a2'), 'failed'); assert.strictEqual(e.tasks.read('a2').result, NO_PROJECT);
+    assert.strictEqual(e.status('a3'), 'failed'); assert.ok(e.tasks.read('a3').result.endsWith(NO_PROJECT), e.tasks.read('a3').result);
+    assert.ok(!callOf('A7b') && !callOf('A7c'), 'never run');
+    assert.notStrictEqual(e.jobs.get('j2').status, 'done');
+    e.put('a4', `staff: ${s[0]}\nkind: code`, 'Small with no project A7d');
+    e.tasks.scan(); await until(() => over(e, 'a4'));
+    assert.strictEqual(e.status('a4'), 'done'); assert.ok(e.tasks.read('a4').result.endsWith(IN_PLACE), e.tasks.read('a4').result);
+  });
+
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log(`\n${n} gates tests passed`);
 })().catch((e) => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* left */ } console.error(e); process.exit(1); });
