@@ -1791,6 +1791,33 @@ const t = setInterval(() => { if (fs.existsSync(${JSON.stringify(pidFile)}) && O
     const kc = e.gates.pushCard('k1').details; assert.match(kc, /k\.txt/, kc); assert.ok(kc.includes(`Since commit ${git(d, 'rev-parse', 'release').slice(0, 7)}: 1 new commit\n`), kc);
   });
 
+  await test('A8: while gates.json cannot be read coding tasks hold; a restart saves the work before it removes a worktree, or leaves it and says so', async () => {
+    const { e, d, p, s } = wave('wa8');
+    const f = path.join(e.dir, '.office', 'gates.json'), DAMAGED = "The office's records are damaged (gates.json).";
+    e.put('a1', `staff: ${s[0]}\nproject: ${p}\nkind: code`, 'A8 running LONG\nWRITE one.txt from a1');
+    e.tasks.scan(); await until(() => e.status('a1') === 'working');
+    const good = fs.readFileSync(f, 'utf8'); fs.writeFileSync(f, '{ not json');
+    await until(() => (e.tasks.board().checking.find((c) => c.id === 'a1') || {}).reason === DAMAGED, 20000);
+    e.put('a2', `staff: ${s[1]}\nproject: ${p}\nkind: code`, 'A8 new\nWRITE two.txt x');
+    e.tasks.scan(); await sleep(300);
+    assert.strictEqual(e.tasks.board().waiting.find((x) => x.id === 'a2').reason, DAMAGED);
+    assert.strictEqual(e.status('a1'), 'checking'); assert.strictEqual(fs.readFileSync(f, 'utf8'), '{ not json', 'never written over');
+    fs.writeFileSync(f, good); e.tasks.scan();
+    await until(() => over(e, 'a1') && over(e, 'a2'), 30000);
+    assert.strictEqual(e.status('a1'), 'done', e.tasks.read('a1').result); assert.strictEqual(e.status('a2'), 'done', e.tasks.read('a2').result);
+    assert.strictEqual(show(d, 'office/a1:one.txt'), 'from a1');
+    // the boss deleted the damaged file: worktrees the office no longer knows are saved to their branch, then removed
+    const root = wtDir(e), w1 = path.join(root, 'z1'), w2 = path.join(root, 'z2');
+    assert.ok(R.addWorktree(d, w1, 'office/z1', 'main', root).ok); assert.ok(R.addWorktree(d, w2, 'office/z2', 'main', root).ok);
+    fs.writeFileSync(path.join(w1, 'left.txt'), 'unsaved\n'); fs.writeFileSync(path.join(w2, 'stuck.txt'), 'unsaved\n');
+    fs.writeFileSync(path.join(R.git(w2, ['rev-parse', '--absolute-git-dir']).out, 'index.lock'), ''); // its work cannot be saved
+    fs.writeFileSync(f, '{ not json'); const e2 = restart(e);
+    assert.ok(fs.existsSync(w1) && fs.existsSync(w2), 'nothing removed while the records are damaged');
+    fs.rmSync(f); const e3 = restart(e2);
+    assert.strictEqual(show(d, 'office/z1:left.txt'), 'unsaved'); assert.ok(!fs.existsSync(w1));
+    assert.ok(fs.existsSync(path.join(w2, 'stuck.txt')), 'left in place'); assert.ok(e3.said.some((x) => x.includes(w2)), e3.said.join('\n'));
+  });
+
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log(`\n${n} gates tests passed`);
 })().catch((e) => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* left */ } console.error(e); process.exit(1); });
