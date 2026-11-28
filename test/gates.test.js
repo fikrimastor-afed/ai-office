@@ -155,7 +155,7 @@ const test = async (name, fn) => { if (process.env.ONLY && !name.startsWith(proc
     assert.ok(Math.abs(c1.at - c2.at) < 1000, 'both ran at the same time');
     assert.strictEqual(show(r1, 'office/j1:one.txt'), 'from a1');
     assert.strictEqual(show(r1, 'office/j1:two.txt'), 'from a2');
-    assert.ok(R.branchExists(r1, 'office/a1') && R.branchExists(r1, 'office/a2'));
+    assert.ok(!R.branchExists(r1, 'office/a1') && !R.branchExists(r1, 'office/a2'), 'B4: a task branch merged into the job branch is deleted');
     assert.deepStrictEqual(wts(soft), [], 'both worktrees are gone');
     assert.strictEqual(snap(r1), before, "the user's branch and files are unchanged");
     for (const id of ['a1', 'a2']) {
@@ -174,7 +174,7 @@ const test = async (name, fn) => { if (process.env.ONLY && !name.startsWith(proc
     soft.tasks.scan();
     await until(() => soft.status('a3') === 'done');
     assert.ok(callOf('WRITE three.txt').msg.includes(`Work only in ${path.join(soft.dir, 'worktrees', 'a1')}. It is its own copy of the project on branch office/a1.`));
-    assert.strictEqual(show(r1, 'office/a1:three.txt'), 'more');
+    assert.ok(!R.branchExists(r1, 'office/a1'), 'cut again from the job branch, merged, deleted again (B4)');
     assert.strictEqual(show(r1, 'office/j1:three.txt'), 'more');
     assert.deepStrictEqual(wts(soft), []);
   });
@@ -184,7 +184,7 @@ const test = async (name, fn) => { if (process.env.ONLY && !name.startsWith(proc
     soft.job('j2', p1); soft.jobs.setStatus('j2', 'approved'); soft.tasks.scan();
     await until(() => soft.status('b1') === 'done');
     assert.strictEqual(show(r1, 'office/j2:left.txt'), 'uncommitted');
-    assert.strictEqual(git(r1, 'log', '-1', '--format=%s', 'office/b1'), 'Work in progress (uncommitted when the task ended)');
+    assert.ok(git(r1, 'log', '--format=%s', 'office/j2').split('\n').includes('Work in progress (uncommitted when the task ended)'));
   });
 
   await test('a conflict: the author gets a follow-up naming the file; after it the task merges and is done', async () => {
@@ -355,7 +355,7 @@ const test = async (name, fn) => { if (process.env.ONLY && !name.startsWith(proc
     assert.strictEqual(soft2.status('s1t'), 'failed');
     assert.strictEqual(git(other, 'rev-parse', 'HEAD'), head, 'the other repo got no commit');
     assert.strictEqual(git(other, 'status', '--porcelain'), '?? x.txt');
-    fs.unlinkSync(path.join(soft2.dir, 'worktrees', 's1t')); R.prune(r2);
+    fs.unlinkSync(path.join(soft2.dir, 'worktrees', 's1t')); R.prune(r2, path.join(soft2.dir, 'worktrees'));
   });
 
   await test('a conflict follow-up that is cancelled before it runs fails the waiting task on the next scan', async () => {
@@ -987,7 +987,7 @@ const t = setInterval(() => { if (fs.existsSync(${JSON.stringify(pidFile)}) && O
     assert.strictEqual(rs.length, 1, 'exactly one review task');
     const rt = rs[0];
     assert.deepStrictEqual([rt.role, rt.from, rt.job, rt.project, rt.staff, rt.status], ['Reviewer', 'pa', 'rj1', pr, hakim, 'done']);
-    const sha = regR(rev, 'rv1').reviewedSha; assert.strictEqual(git(rr, 'rev-parse', 'office/rv1'), sha);
+    const sha = regR(rev, 'rv1').reviewedSha; assert.strictEqual(git(rr, 'rev-parse', 'office/rj1^2'), sha, 'the reviewed commit is what merged (the task branch is gone: B4)');
     assert.strictEqual(rt.task, `Review task rv1 ("REVIEW pass one") by Irfan. Branch office/rv1, in ${wt}. Review exactly this commit: ${sha}. See the change with git -C "${wt}" diff office/rj1...${sha} (or log -p). Read the diff, not just the summary. Start your report with VERDICT: pass or VERDICT: changes, then your findings with file and line. Do not edit anything.`);
     assert.strictEqual(regR(rev, 'rv1').reviewTask, rt.id);
     assert.ok(t.result.endsWith('Review: passed (Hakim).\nTests: none set for this project.\nBranch: office/rj1.'), t.result);
@@ -1254,7 +1254,7 @@ const t = setInterval(() => { if (fs.existsSync(${JSON.stringify(pidFile)}) && O
     assert.strictEqual(rs.length, 2); assert.notStrictEqual(sha2, sha1);
     assert.ok(rs[1].task.includes(`Review exactly this commit: ${sha2}.`) && rs[1].task.endsWith('The work changed after it was sent for review.'), rs[1].task);
     assert.strictEqual(show(o.d, `${sha1}:evil.txt`), null); assert.strictEqual(show(o.d, `${sha2}:evil.txt`), 'unreviewed');
-    assert.strictEqual(git(o.d, 'rev-parse', 'office/i2'), sha2, 'what merged is exactly the reviewed commit');
+    assert.strictEqual(git(o.d, 'rev-parse', `${regR(o.e, 'i2').into}^2`), sha2, 'what merged is exactly the reviewed commit');
     assert.strictEqual(regR(o.e, 'i2').round || 0, 0, 'not a round');
   });
 
@@ -1403,7 +1403,7 @@ const t = setInterval(() => { if (fs.existsSync(${JSON.stringify(pidFile)}) && O
       assert.strictEqual(t.status, 'done', t.result); assert.strictEqual(reviewsOf(o.e, 'n2t').length, 1);
       assert.ok(t.result.includes('Review: passed (Hakim).\nTests: passed (npm test).'), t.result); assert.doesNotMatch(t.result, /were not merged/);
       assert.ok(show(o.d, 'office/n2tj:out.log'), 'the test output was part of the reviewed commit');
-      assert.strictEqual(show(o.d, `${r.reviewedSha}:out.log`), show(o.d, 'office/n2t:out.log'));
+      assert.strictEqual(show(o.d, `${r.reviewedSha}:out.log`), show(o.d, 'office/n2tj^2:out.log'));
       assert.strictEqual(git(o.d, 'log', '-1', '--format=%s', r.reviewedSha), 'Files the tests left behind');
     });
   }
@@ -1435,7 +1435,7 @@ const t = setInterval(() => { if (fs.existsSync(${JSON.stringify(pidFile)}) && O
     const t = o.e.tasks.read('r1'), r = regR(o.e, 'r1');
     assert.strictEqual(t.status, 'done', t.result);
     assert.strictEqual(fixesOf(o.e, 'r1').length, 1); assert.strictEqual(reviewsOf(o.e, 'r1').length, 2, 'reviewed again on the fix');
-    assert.strictEqual(git(o.d, 'rev-parse', 'office/r1'), r.reviewedSha);
+    assert.strictEqual(git(o.d, 'rev-parse', `${r.into}^2`), r.reviewedSha);
     assert.strictEqual(show(o.d, 'office/r1j:a.txt'), 'resolved');
     assert.strictEqual(o.e.jobs.settle('r1j', o.e.tasks.list()), 'done');
   });
@@ -1460,7 +1460,7 @@ const t = setInterval(() => { if (fs.existsSync(${JSON.stringify(pidFile)}) && O
   const bareOf = (name, repo) => { const b = path.join(tmp, `${name}.git`); fs.mkdirSync(b); git(b, 'init', '-q', '--bare'); git(repo, 'remote', 'add', 'origin', b); git(repo, 'push', '-q', 'origin', 'main'); return b; };
   const remoteBranches = (b) => git(b, 'branch', '--list').split('\n').map((x) => x.trim().replace(/^\* /, '')).sort().join(',');
   const pushCase = async (name, { origin = true, job = 'pj' } = {}) => {
-    const told = [], e = office(`pc-${name}`, 'software', { told: (text, o) => told.push([text, o || {}]) }), d = mkRepo(`pcrepo-${name}`);
+    const told = [], e = office(`pc-${name}`, 'software', { tell: (text, o) => told.push([text, o || {}]) }), d = mkRepo(`pcrepo-${name}`);
     const bare = origin ? bareOf(`pcbare-${name}`, d) : '', p = project(e, 'Shop', d);
     e.put(`${name}-t`, `staff: ${e.staff[0]}\nproject: ${p}\njob: ${job}\nkind: code`, `Add a file\nWRITE ${name}.txt from ${name}`);
     e.job(job, p); e.jobs.setStatus(job, 'approved'); e.tasks.scan();
@@ -1613,7 +1613,7 @@ const t = setInterval(() => { if (fs.existsSync(${JSON.stringify(pidFile)}) && O
   });
 
   await test('push: a small task (no job) gets its own card for office/<task>; a business office gets none', async () => {
-    const e = office('pc-small', 'software', { told: () => {} }), d = mkRepo('pcrepo-small'), bare = bareOf('pcbare-small', d), p = project(e, 'Shop', d);
+    const e = office('pc-small', 'software', { tell: () => {} }), d = mkRepo('pcrepo-small'), bare = bareOf('pcbare-small', d), p = project(e, 'Shop', d);
     e.put('small1', `staff: ${e.staff[0]}\nproject: ${p}\nkind: code`, 'Small job\nWRITE s.txt small');
     e.tasks.scan(); await until(() => e.status('small1') === 'done');
     assert.strictEqual(e.gates.offerTask(e.tasks.list().find((t) => t.id === 'small1')).ok, true);
@@ -1816,6 +1816,44 @@ const t = setInterval(() => { if (fs.existsSync(${JSON.stringify(pidFile)}) && O
     fs.rmSync(f); const e3 = restart(e2);
     assert.strictEqual(show(d, 'office/z1:left.txt'), 'unsaved'); assert.ok(!fs.existsSync(w1));
     assert.ok(fs.existsSync(path.join(w2, 'stuck.txt')), 'left in place'); assert.ok(e3.said.some((x) => x.includes(w2)), e3.said.join('\n'));
+  });
+
+  await test('B: markers go back to the author; a follow-up with another project fails; names that differ in case clash; a stopped task closes its rounds card', async () => {
+    const { e, d, p, s } = wave('wb');
+    e.job('j1', p); e.jobs.setStatus('j1', 'approved');
+    e.put('m1', `staff: ${s[0]}\nproject: ${p}\njob: j1\nkind: code`, 'B5 markers\nWRITE m.txt <<<<<<< HEAD');
+    e.tasks.scan(); await until(() => over(e, 'm1'), 40000);
+    const m = e.tasks.read('m1'); assert.strictEqual(m.status, 'failed'); assert.ok(m.result.endsWith('The branch office/m1 still has conflict markers. Files: m.txt.'), m.result);
+    assert.ok(callOf('Your branch has conflict markers (<<<<<<< or >>>>>>>) left from a merge. Files: m.txt.'), 'sent back to the author once');
+    assert.strictEqual(show(d, 'office/j1:m.txt'), null, 'nothing merged'); assert.ok(R.branchExists(d, 'office/m1'), 'an unmerged branch is never deleted');
+    e.put('f1', `staff: ${s[0]}\ncontinues: m1\nproject: elsewhere`, 'B6 follow-up'); e.tasks.scan();
+    assert.strictEqual(e.status('f1'), 'failed'); assert.strictEqual(e.tasks.read('f1').result, "This task's project is not its job's project.");
+    fs.writeFileSync(path.join(e.dir, 'jobs', 'Fix.md'), `---\nproject: ${p}\n---\nFix\n`); e.jobs.sync();
+    e.put('fix', `staff: ${s[0]}\nproject: ${p}\nkind: code`, 'B11 case'); e.tasks.scan();
+    assert.strictEqual(e.status('fix'), 'failed'); assert.strictEqual(e.tasks.read('fix').result, 'A task and a job cannot have the same name ("fix").');
+    e.put('M1', `staff: ${s[0]}\nproject: ${p}\nkind: code`, 'B11 other task'); e.tasks.scan();
+    assert.strictEqual(e.status('M1'), 'failed'); assert.match(e.tasks.read('M1').result, /differ only in capital letters/);
+    // B2: a task waiting for the boss is stopped: its rounds card is closed, not left pending
+    fs.writeFileSync(path.join(e.dir, 'tasks', 'w2.md'), `---\nstaff: ${s[0]}\nproject: ${p}\njob: j1\nkind: code\nstatus: checking\n---\nB2 waits\n`);
+    const reg = JSON.parse(fs.readFileSync(path.join(e.dir, '.office', 'gates.json'), 'utf8'));
+    reg.w2 = { repo: d, wt: path.join(wtDir(e), 'w2'), branch: 'office/w2', base: 'office/j1', into: 'office/j1', project: p, wait: 'boss', round: 2, last: { kind: 'tests', cmd: 'npm test', text: 'x' } };
+    fs.writeFileSync(path.join(e.dir, '.office', 'gates.json'), JSON.stringify(reg)); e.gates.card('w2');
+    const aid = e.gates.rec('w2').roundsApproval; assert.strictEqual(O.getApproval(e.dir, aid).status, 'pending');
+    assert.strictEqual(e.tasks.stop('w2').ok, true); assert.strictEqual(e.status('w2'), 'stopped');
+    assert.strictEqual(O.getApproval(e.dir, aid).status, 'stop'); assert.ok(!e.gates.waitsFor('w2', aid));
+  });
+
+  await test('B7: a task waiting in line behind another task\'s test run shows Waiting to test', async () => {
+    const { e, d, p, s } = wave('wb7');
+    fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ name: 'x', version: '1.0.0', private: true, scripts: { test: 'node -e "setTimeout(()=>{},2500)"' } })); git(d, 'add', '-A'); git(d, 'commit', '-q', '-m', 'p');
+    O.updateProject(e.dir, p, { test: 'npm test' });
+    e.job('j1', p); e.jobs.setStatus('j1', 'approved');
+    e.put('t1', `staff: ${s[0]}\nproject: ${p}\njob: j1\nkind: code`, 'B7 one\nWRITE t1.txt x');
+    e.put('t2', `staff: ${s[1]}\nproject: ${p}\njob: j1\nkind: code`, 'B7 two\nWRITE t2.txt x');
+    e.tasks.scan(); const stages = new Set();
+    const iv = setInterval(() => { for (const c of e.tasks.board().checking) stages.add(c.stage); }, 50);
+    try { await until(() => over(e, 't1') && over(e, 't2'), 60000); } finally { clearInterval(iv); }
+    assert.ok(stages.has('line') && stages.has('tests'), [...stages].join(','));
   });
 
   fs.rmSync(tmp, { recursive: true, force: true });

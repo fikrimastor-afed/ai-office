@@ -280,6 +280,8 @@ function okDetails(a) {
   }
   return `<div class="okc${a.kind === 'rounds' || a.kind === 'push' ? ' mono' : ''}">${esc(a.details)}</div>`;
 }
+// what a decision was, in History (a rounds card is decided accept, again or stop)
+const DECIDED = { approved: 'Approved', accept: 'Accepted as it is', again: 'One more round', stop: 'Task stopped' };
 function okItem(a) {
   const who = staffById(a.from);
   const done = a.status !== 'pending';
@@ -287,7 +289,7 @@ function okItem(a) {
     <div class="okh2">${who ? av(who) : ''}<b>${esc(who ? who.name : a.from)}</b><span class="faint">${when(a.created)}</span>${a.project ? `<span class="proj">${esc(a.project)}</span>` : ''}</div>
     <div class="okq">${esc(a.action)}</div>${a.details ? okDetails(a) : ''}
     ${a.tool ? `<div class="okc faint">${done ? '' : `If you approve, ${esc(who ? who.name : a.from)} does it right away. `}Exact action: <span class="mono">${esc(a.tool)} ${esc(a.input || '')}</span></div>` : ''}
-    ${done ? `<div class="okdone ${a.status}">${icon(a.status === 'approved' ? 'check' : 'x')}${a.status === 'approved' ? 'Approved' : 'Rejected'} ${when(a.decided)}${a.used ? `, done ${when(a.used)}` : ''}</div>`
+    ${done ? `<div class="okdone ${['approved', 'accept', 'again'].includes(a.status) ? 'approved' : 'rejected'}">${icon({ approved: 'check', accept: 'check', again: 'refresh-cw' }[a.status] || 'x')}${DECIDED[a.status] || 'Rejected'} ${when(a.decided)}${a.used ? `, done ${when(a.used)}` : ''}</div>`
     : a.kind === 'rounds' ? `<div class="okb wrapb"><button class="btn ok" data-ok="${esc(a.id)}" data-d="accept"${S.damaged ? ' disabled' : ''}>${icon('check')}Accept as it is</button><button class="btn" data-ok="${esc(a.id)}" data-d="again"${S.damaged ? ' disabled' : ''}>${icon('refresh-cw')}One more round</button><button class="btn" data-ok="${esc(a.id)}" data-d="stop"${S.damaged ? ' disabled' : ''}>${icon('x')}Stop the task</button></div>`
     : `<div class="okb"><button class="btn ok" data-ok="${esc(a.id)}" data-d="approved"${S.damaged ? ' disabled' : ''}>${icon('check')}Approve</button><button class="btn" data-ok="${esc(a.id)}" data-d="rejected"${S.damaged ? ' disabled' : ''}>${icon('x')}Reject</button>${who ? `<button class="btn ghost" style="margin-left:auto" data-ask="${esc(a.id)}">${icon('message-circle')}Ask</button>` : ''}</div>`}
   </div>`;
@@ -811,7 +813,7 @@ const pushShown = (p) => !!p && !!PUSH[p.state] && (p.state !== 'pushed' || Date
 const softJobs = () => (S.office.type === 'software' ? (S.jobs || []).filter((j) => ['approved', 'working'].includes(j.status) || (['done', 'stopped'].includes(j.status) && pushShown(j.push))) : []);
 const softSmall = () => (S.office.type === 'software' ? (S.small || []).filter((t) => !t.job && pushShown(t.push)) : []); // finished small tasks whose branch is waiting to be pushed
 const hasBoard = () => !!((S.tasks || []).length || (S.interrupted || []).length || (S.waiting || []).length || (S.checking || []).length || softJobs().length || softSmall().length);
-const stageText = (t) => (t.stage === 'tests' ? 'Testing' : t.stage === 'review' ? `In review (round ${Math.max(1, Number(t.round) || 1)})` : 'Merging');
+const stageText = (t) => (t.stage === 'tests' ? 'Testing' : t.stage === 'line' ? 'Waiting to test' : t.stage === 'review' ? `In review (round ${Math.max(1, Number(t.round) || 1)})` : 'Merging');
 const pushLine = (p, id, of) => {
   const out = String(((p.pushed || {}).out) || '').split('\n').find((l) => l.trim()) || '';
   const btn = p.state === 'failed' || p.state === 'blocked' ? `<button class="btn sm" data-jobact="push" data-of="${of}" data-id="${esc(id)}">Push again</button>` : p.state === 'rejected' ? `<button class="btn sm" data-jobact="push" data-of="${of}" data-id="${esc(id)}">Ask to push</button>` : '';

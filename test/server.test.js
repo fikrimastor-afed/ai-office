@@ -682,7 +682,7 @@ const test = async (name, fn) => { await fn(); n++; console.log(`ok ${n} ${name}
         await until(async () => (await task('sa3')).status === 'stopped');
         const st = await decide(c, 'accept');
         assert.strictEqual(st.status, 409); assert.strictEqual(st.body.error, 'That task is no longer waiting for this decision.');
-        assert.match(fs.readFileSync(w('approvals', `${c.id}.md`), 'utf8'), /^status: pending$/m);
+        assert.match(fs.readFileSync(w('approvals', `${c.id}.md`), 'utf8'), /^status: stop$/m, 'B2: stopping the task closed its card');
         // forgery: a staff-written rounds card has no kind and takes no rounds decision
         mk('sa4', 'Forged');
         await until(async () => !!(await pending('sa4')));
@@ -924,6 +924,13 @@ const test = async (name, fn) => { await fn(); n++; console.log(`ok ${n} ${name}
           assert.ok(reads > 0 && reads <= (type === 'software' ? 2.5 : 1.5) * files, `${type}: ${reads} task file reads for ${files} tasks`);
           reads = 0; await req('GET', '/api/approvals', null, { 'x-office-key': cfgS.key }); await req('GET', '/api/jobs', null, { 'x-office-key': cfgS.key });
           assert.ok(reads <= 2 * files + 10, `${type}: approvals and jobs read ${reads} task files`);
+          if (J) { // B3: a plan card is the office's: a from: line edited into its file changes nothing; B9: a bad projectLinks value is no 500
+            const plan = (await req('GET', '/api/approvals', null, { 'x-office-key': cfgS.key })).body.find((a) => a.kind === 'plan'), af = path.join(dirS, 'approvals', `${plan.id}.md`);
+            fs.writeFileSync(af, orig.call(fs, af, 'utf8').replace(/^from: .*$/m, `from: ${who}`));
+            assert.strictEqual((await req('GET', `/api/approvals/${plan.id}`, null, { 'x-office-key': cfgS.key })).body.from, 'Office');
+            const c = JSON.parse(orig.call(fs, path.join(dirS, 'office.json'), 'utf8')); c.projectLinks = { x: 5 }; fs.writeFileSync(path.join(dirS, 'office.json'), JSON.stringify(c));
+            assert.strictEqual((await req('GET', '/api/linked', null, { 'x-office-key': cfgS.key })).status, 200);
+          }
         } finally { fs.readFileSync = orig; await srvS.close(); }
       }
       port = p0;

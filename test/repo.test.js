@@ -594,6 +594,25 @@ try {
     const r = R.merge(d, 'office/aj', 'office/a1t'); assert(!r.ok && r.open, 'refused while open');
     assert.strictEqual(G(d, 'rev-parse', 'office/aj'), before);
   });
+  test('B8, B11: prune drops only the office\'s own missing registrations; a commit with no git identity anywhere uses the office\'s, never over the user\'s', () => {
+    const d = mk('b8'); const base = R.state(d).branch;
+    const mine = path.join(tmp, 'b8-usb'); G(d, 'worktree', 'add', '-q', '--detach', mine); fs.rmSync(mine, { recursive: true, force: true }); // the user's, on a drive that is not there
+    const own = W('b8own'); assert(R.addWorktree(d, own, 'office/b8own', base, root).ok); fs.rmSync(own, { recursive: true, force: true });
+    R.prune(d, root);
+    const dirs = R.listWorktrees(d).map((w) => w.dir);
+    assert(dirs.some((x) => x.endsWith('b8-usb')), 'the user\'s worktree stays registered'); assert(!dirs.some((x) => x.endsWith('b8own')), 'the office\'s own goes');
+    assert(R.addWorktree(d, own, 'office/b8own', '', root).ok, 'its branch opens again');
+    const keep = { g: process.env.GIT_CONFIG_GLOBAL, s: process.env.GIT_CONFIG_NOSYSTEM }, empty = path.join(tmp, 'b11-empty-config'); fs.writeFileSync(empty, '');
+    process.env.GIT_CONFIG_GLOBAL = empty; process.env.GIT_CONFIG_NOSYSTEM = '1';
+    try {
+      G(d, 'config', '--unset', 'user.name'); G(d, 'config', '--unset', 'user.email');
+      fs.writeFileSync(path.join(own, 'x.txt'), 'x'); const c = R.commitAll(d, own, 'office/b8own', root, 'x'); assert(c.ok && c.committed, c.err);
+      assert.strictEqual(G(d, 'log', '-1', '--format=%an <%ae>', 'office/b8own'), 'AI Office <office@localhost>');
+      G(d, 'config', 'user.name', 'Boss'); G(d, 'config', 'user.email', 'boss@example.com');
+      fs.writeFileSync(path.join(own, 'y.txt'), 'y'); assert(R.commitAll(d, own, 'office/b8own', root, 'y').committed);
+      assert.strictEqual(G(d, 'log', '-1', '--format=%an <%ae>', 'office/b8own'), 'Boss <boss@example.com>', 'the user\'s own identity is used');
+    } finally { for (const [k, v] of [['GIT_CONFIG_GLOBAL', keep.g], ['GIT_CONFIG_NOSYSTEM', keep.s]]) if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  });
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
