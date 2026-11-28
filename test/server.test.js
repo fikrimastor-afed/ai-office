@@ -901,6 +901,33 @@ const test = async (name, fn) => { await fn(); n++; console.log(`ok ${n} ${name}
         const none = await reqA('POST', '/api/jobs/st2/push', {}); assert.strictEqual(none.status, 409); assert.ok(none.body.error.length > 5);
       } finally { await srvA.close(); port = p0; await new Promise((r) => setTimeout(r, 300)); }
     });
+
+    await test('A5: one change reads each task file a few times at most, in a software office with many jobs and in a business office', async () => {
+      const p0 = port;
+      for (const type of ['software', 'business']) {
+        const dirS = path.join(tmp, `scan-${type}`), cfgS = G.buildConfig({ company: 'Scan', pa: 'Hana', type, staff: (type === 'software' ? D.SOFTWARE_STAFF : D.STAFF).slice(0, 3).map(({ name, role, job }) => ({ name, role, job })) });
+        G.writeOffice(dirS, cfgS); fs.mkdirSync(path.join(dirS, 'jobs'), { recursive: true });
+        const N = 300, J = type === 'software' ? 15 : 0, who = cfgS.staff[0].id;
+        for (let i = 0; i < N; i++) fs.writeFileSync(path.join(dirS, 'tasks', `old-${i}.md`), `---\nstaff: ${who}\nfrom: pa\n${J ? `job: job${i % J}\n` : ''}status: done\ncreated: 2026-11-0${1 + (i % 9)}T10:00:00.000Z\n---\nOld task ${i}\n\n## Result\n\nok\n`);
+        for (let j = 0; j < J; j++) {
+          fs.writeFileSync(path.join(dirS, 'jobs', `job${j}.md`), `---\n---\nJob ${j}\n`);
+          fs.writeFileSync(path.join(dirS, 'tasks', `new-${j}.md`), `---\nstaff: ${who}\nfrom: pa\njob: job${j}\nneeds: old-1\nstatus: new\n---\nWaiting ${j}\n`);
+        }
+        const srvS = createServer(dirS); port = await srvS.listen(0);
+        const tdir = path.join(dirS, 'tasks') + path.sep, orig = fs.readFileSync; let reads = 0;
+        try {
+          await new Promise((r) => setTimeout(r, 800));
+          fs.readFileSync = function (f, ...a) { if (String(f).startsWith(tdir)) reads++; return orig.call(this, f, ...a); };
+          fs.writeFileSync(path.join(dirS, 'tasks', 'touch.md'), `---\nstaff: nobody\nstatus: done\n---\nx\n`);
+          await new Promise((r) => setTimeout(r, 1200));
+          const files = N + J + 1;
+          assert.ok(reads > 0 && reads <= (type === 'software' ? 2.5 : 1.5) * files, `${type}: ${reads} task file reads for ${files} tasks`);
+          reads = 0; await req('GET', '/api/approvals', null, { 'x-office-key': cfgS.key }); await req('GET', '/api/jobs', null, { 'x-office-key': cfgS.key });
+          assert.ok(reads <= 2 * files + 10, `${type}: approvals and jobs read ${reads} task files`);
+        } finally { fs.readFileSync = orig; await srvS.close(); }
+      }
+      port = p0;
+    });
   } finally {
     await srv.close();
     fs.rmSync(tmp, { recursive: true, force: true });

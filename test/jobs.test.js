@@ -101,7 +101,7 @@ fs.mkdirSync(path.join(dir, 'jobs'), { recursive: true });
     assert.strictEqual(jobs.settle('j3', [{ id: 'z', job: 'j3', status: 'done' }, { id: 'y', job: 'j3', status: 'new' }]), 'working', 'a new task on a done job reopens it');
     jobs.setStatus('j3', 'stopped');
     assert.strictEqual(jobs.settle('j3', [{ id: 'z', job: 'j3', status: 'done' }]), '', 'stopped never moves');
-    assert.deepStrictEqual(jobs.get('j1').tasks.sort(), ['a1', 'a2'], 'task ids come from the tasks hook');
+    assert.deepStrictEqual(jobs.tasksOf('j1', tasks.list()).map((t) => t.id).sort(), ['a1', 'a2'], 'task ids come from the task list handed in (get() lists no tasks)');
   });
 
   await test('a deleted job file loses its OK: a re-created file is planned again and holds its tasks', async () => {
