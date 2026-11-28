@@ -540,7 +540,9 @@ const test = async (name, fn) => { if (process.env.ONLY && !name.startsWith(proc
     again.gates.recover(); await sleep(200);
     const reg = JSON.parse(fs.readFileSync(path.join(soft2.dir, '.office', 'gates.json'), 'utf8'));
     for (const id of ['g1', 'm1', 'f1', 'f2', 'h2']) assert.ok(!reg[id], `${id} dropped`);
-    for (const id of ['e1', 'dt1']) { assert.ok(!fs.existsSync(path.join(soft2.dir, 'worktrees', id)), `${id}: removed at restart`); assert.ok(!reg[id], `${id} dropped`); }
+    assert.ok(!fs.existsSync(path.join(soft2.dir, 'worktrees', 'e1')), 'e1: removed at restart'); assert.ok(!reg.e1, 'e1 dropped');
+    const dt = path.join(soft2.dir, 'worktrees', 'dt1'); // detached with work never committed: left in place and named
+    assert.ok(fs.existsSync(path.join(dt, 'd.txt')), 'dt1: left at restart'); assert.ok(again.said.some((x) => x.includes(dt)), again.said.join('\n'));
     assert.strictEqual(show(r2, 'feature2:e.txt'), 'e', 'the commits on the other branch stay');
     if (!canLink) return console.log('  (skip: links need privileges here)');
     const root = path.join(soft2.dir, 'worktrees'), bak = path.join(soft2.dir, 'wt-bak');
@@ -1869,6 +1871,21 @@ const t = setInterval(() => { if (fs.existsSync(${JSON.stringify(pidFile)}) && O
     assert.ok(!R.branchExists(d, 'office/m1'));
     e.put('f1', `staff: ${s[0]}\ncontinues: m1\nproject: ${p}`, 'B6b follow-up in the job project'); e.tasks.scan();
     assert.strictEqual(e.status('f1'), 'failed'); assert.strictEqual(e.tasks.read('f1').result, "This task's project is not the project of the task it continues.");
+  });
+
+  await test('A8b: a restart never removes a worktree whose branch was switched while it still has uncommitted work', async () => {
+    const { e, d, p, s } = wave('wa8b');
+    e.put('k1', `staff: ${s[0]}\nproject: ${p}\nkind: code`, 'A8b running LONG');
+    e.put('k2', `staff: ${s[1]}\nproject: ${p}\nkind: code`, 'A8b clean LONG');
+    e.tasks.scan(); await until(() => e.status('k1') === 'working' && e.status('k2') === 'working');
+    const w1 = path.join(wtDir(e), 'k1'), w2 = path.join(wtDir(e), 'k2');
+    git(w1, 'checkout', '-q', '-b', 'side1'); fs.writeFileSync(path.join(w1, 'precious.txt'), 'keep me\n');
+    git(w2, 'checkout', '-q', '-b', 'side2'); // switched, nothing left uncommitted
+    const e2 = restart(e);
+    assert.ok(fs.existsSync(path.join(w1, 'precious.txt')), 'left in place with its work');
+    assert.ok(e2.said.some((x) => x.includes(w1)), e2.said.join('\n'));
+    assert.ok(!fs.existsSync(w2), 'a clean switched worktree is removed'); assert.ok(git(d, 'rev-parse', '--verify', 'refs/heads/side2'));
+    assert.ok(!e2.said.some((x) => x.includes(w2)), e2.said.join('\n'));
   });
 
   fs.rmSync(tmp, { recursive: true, force: true });
