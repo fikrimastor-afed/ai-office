@@ -35,9 +35,11 @@ Engineer) and Sofia (Designer) are optional. The type cannot be changed later.
 
 - The code lives in a linked project folder, not inside the office. Engineers start with Git and npm commands ticked, the Reviewer with Git.
 - The tech lead can look up a GitHub issue, pull request or project item by number, read only. It is a tick box on the manager's card (on in a software office), works in the dashboard chat and needs `gh` logged in.
-- From the dashboard, staff cannot push or publish. You do that yourself, in your own terminal.
+- Staff cannot push or publish. The office pushes one finished branch to `origin` only after your OK on a card, with your own git login. It never opens a pull request.
 - In a terminal, Claude Code agent teams are on by default (experimental; switch in Settings > General). Your own Claude skills work as usual there.
-- Coming next: reviews and tests enforced by the office, one branch per task, budgets, pushing after your approval. For now the tech lead is told to add a QA task and a Reviewer task, but nothing forces it, and the Reviewer is only told not to edit code; nothing stops it yet.
+- A feature is a job with a plan you approve first. Each coding task gets its own branch and its own copy of the project. The office runs the project's tests (a command you set on the Projects page) and a review before a task counts as done, merges it into the job's branch, and asks you before anything is pushed.
+- These protections stop mistakes and bad instructions in ordinary commands. They do not stop staff who deliberately write and run a script, and the test command runs your project's own scripts as you. Read "What the protections do and do not do" in the generated `OFFICE.md` before you use it on a project you care about.
+- Coming next: budgets.
 
 ## What you need
 

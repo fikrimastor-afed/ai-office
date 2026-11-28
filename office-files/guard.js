@@ -312,7 +312,7 @@ function commandOk(cmd) {
   return { ok: true, reason: '' };
 }
 
-module.exports = { PRESETS, MANAGER_PRESETS, managerCmds, ALWAYS_DENY, ASK_FIRST, cmdsOf, autoOn, decide, decideAction, sameInput, commandOk };
+module.exports = { PRESETS, MANAGER_PRESETS, managerCmds, ALWAYS_DENY, ASK_FIRST, cmdsOf, autoOn, decide, decideAction, sameInput, commandOk, CHECK_FORMS, CHECK_FLAGS, WITH_PATHS };
 
 if (require.main === module) {
   let raw = '';
