@@ -1827,7 +1827,7 @@ const t = setInterval(() => { if (fs.existsSync(${JSON.stringify(pidFile)}) && O
     assert.ok(callOf('Your branch has conflict markers (<<<<<<< or >>>>>>>) left from a merge. Files: m.txt.'), 'sent back to the author once');
     assert.strictEqual(show(d, 'office/j1:m.txt'), null, 'nothing merged'); assert.ok(R.branchExists(d, 'office/m1'), 'an unmerged branch is never deleted');
     e.put('f1', `staff: ${s[0]}\ncontinues: m1\nproject: elsewhere`, 'B6 follow-up'); e.tasks.scan();
-    assert.strictEqual(e.status('f1'), 'failed'); assert.strictEqual(e.tasks.read('f1').result, "This task's project is not its job's project.");
+    assert.strictEqual(e.status('f1'), 'failed'); assert.strictEqual(e.tasks.read('f1').result, "This task's project is not the project of the task it continues.");
     fs.writeFileSync(path.join(e.dir, 'jobs', 'Fix.md'), `---\nproject: ${p}\n---\nFix\n`); e.jobs.sync();
     e.put('fix', `staff: ${s[0]}\nproject: ${p}\nkind: code`, 'B11 case'); e.tasks.scan();
     assert.strictEqual(e.status('fix'), 'failed'); assert.strictEqual(e.tasks.read('fix').result, 'A task and a job cannot have the same name ("fix").');
@@ -1854,6 +1854,21 @@ const t = setInterval(() => { if (fs.existsSync(${JSON.stringify(pidFile)}) && O
     const iv = setInterval(() => { for (const c of e.tasks.board().checking) stages.add(c.stage); }, 50);
     try { await until(() => over(e, 't1') && over(e, 't2'), 60000); } finally { clearInterval(iv); }
     assert.ok(stages.has('line') && stages.has('tests'), [...stages].join(','));
+  });
+
+  await test('B6b: a job task in another project than its job gets its fix follow-ups; a follow-up in another project than its task fails', async () => {
+    const { e, d, p, s } = wave('wb6');
+    const d2 = mkRepo('wb6-api'), p2 = project(e, 'wb6 api', d2);
+    e.job('j1', p); e.jobs.setStatus('j1', 'approved');
+    e.put('m1', `staff: ${s[0]}\nproject: ${p2}\njob: j1\nkind: code`, 'B6b markers\nWRITE m.txt <<<<<<< HEAD');
+    e.tasks.scan(); await until(() => over(e, 'm1'), 40000);
+    const m = e.tasks.read('m1'); assert.strictEqual(m.status, 'failed'); assert.ok(m.result.endsWith('The branch office/m1 still has conflict markers. Files: m.txt.'), m.result);
+    const fu = e.tasks.list().find((t) => t.continues === 'm1'); assert.ok(fu, 'a follow-up was written');
+    assert.strictEqual(fu.status, 'done', fu.result); assert.strictEqual(fu.project, p2);
+    assert.ok(callOf('Your branch has conflict markers (<<<<<<< or >>>>>>>) left from a merge. Files: m.txt.'), 'the follow-up ran');
+    assert.ok(!R.branchExists(d, 'office/m1'));
+    e.put('f1', `staff: ${s[0]}\ncontinues: m1\nproject: ${p}`, 'B6b follow-up in the job project'); e.tasks.scan();
+    assert.strictEqual(e.status('f1'), 'failed'); assert.strictEqual(e.tasks.read('f1').result, "This task's project is not the project of the task it continues.");
   });
 
   fs.rmSync(tmp, { recursive: true, force: true });
