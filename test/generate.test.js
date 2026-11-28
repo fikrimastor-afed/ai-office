@@ -211,8 +211,8 @@ test('instructions: business text frozen, software text written for software wor
   assert.match(pa, /the tech lead of Acme Labs/); assert.match(pa, /needs:/); assert.match(pa, /continues:/); assert.match(pa, /never write code yourself/i);
   assert.doesNotMatch(pa, /quote|invoice|discount/i);
   assert.match(eng, /Before you deploy, publish a package, delete data, change a live setting or a secret:/);
-  assert.ok(eng.includes('You cannot push: tell Hana the branch is ready.'));
-  assert.ok(pa.includes('You never push. The office merges finished tasks and asks the boss once per finished job; only the boss\'s OK pushes.'));
+  assert.ok(eng.includes('You are not allowed to push: tell Hana the branch is ready.'));
+  assert.ok(pa.includes('You never push. The office merges finished tasks and asks the boss once per finished job or small coding task; only the boss\'s OK pushes.'));
   assert.doesNotMatch(pa, /write an approval for the boss/);
   assert.doesNotMatch(pa, /Add a QA task/);
   assert.match(pa, /Do not add QA or Reviewer tasks for coding tasks/);
@@ -392,9 +392,12 @@ test('jobs, branches and gates are written into the software instructions only',
   assert.ok(pa.includes('jobs/') && pa.includes('kind: code') && pa.includes('job: <id>') && pa.includes('needs:'));
   assert.doesNotMatch(pa, /Add a QA task|Reviewer task that both/);
   assert.doesNotMatch(pa, /boss pushes in their own terminal/);
-  assert.match(pa, /a `linked:` line in a project file has no effect/);
+  assert.ok(/`job: <id>`, `project:`, `kind: code`/.test(pa), 'project: on the job-task line');
+  assert.ok(pa.includes('Cards from Office (plan, rounds, push) are answered only with the buttons in Needs your OK. Never write into those files.'));
+  assert.ok(!T.paClaude(businessCfg).includes('Cards from Office'));
+  assert.ok(pa.includes('Keep the `linked:` line the office wrote; writing one yourself does nothing.'));
   assert.ok(eng.includes('worktrees/') && eng.includes('Do not switch branches'));
-  assert.ok(rev.includes('VERDICT: pass') && rev.includes('VERDICT: changes') && rev.includes('cannot edit'));
+  assert.ok(rev.includes('VERDICT: pass') && rev.includes('VERDICT: changes') && rev.includes('Do not edit or commit anything'));
   assert.ok(!rev.includes('worktrees/') && !eng.includes('VERDICT: pass'));
   assert.doesNotMatch(T.paClaude(businessCfg) + T.staffClaude(businessCfg, businessCfg.staff[0]), /worktrees|VERDICT|jobs\//);
   for (const f of ['jobs.json', 'gates.json', 'served.json', 'pushes.json', 'checks.json']) assert.ok(md.includes(f), f);
@@ -402,8 +405,12 @@ test('jobs, branches and gates are written into the software instructions only',
     'GET /api/jobs', 'POST /api/jobs/<id>/start', 'POST /api/jobs/<id>/stop', 'POST /api/jobs/<id>/push', 'POST /api/tasks/<id>/push', 'PUT /api/auto-approve-plans', 'PUT /api/projects/<id>', 'POST /api/approvals/<id>/decide',
     'npm run <name>', 'cargo check', 'Accept as it is', 'gh pr create --head office/<id>']) assert.ok(md.includes(x), x);
   assert.doesNotMatch(md, /no effect yet/);
-  for (const c of [businessCfg, softwareCfg]) { const m = T.officeMd(c); assert.doesNotMatch(m, /the \`linked:\` line in its header/); assert.ok(m.includes('A ' + '`linked:` line written in a project file has no effect')); assert.doesNotMatch(m, /[\u2013\u2014]/); }
+  for (const c of [businessCfg, softwareCfg]) { const m = T.officeMd(c); assert.doesNotMatch(m, /the \`linked:\` line in its header/); assert.ok(m.includes('names the same folder. Writing the line yourself links nothing.')); assert.doesNotMatch(m, /linked:[^.\n]*has no effect/); assert.doesNotMatch(m, /[\u2013\u2014]/); }
   assert.ok(!T.officeMd(businessCfg).includes('Jobs, branches and gates') && !T.officeMd(businessCfg).includes('jobs.json'));
+  assert.ok(!T.officeMd(businessCfg).includes('projectChecks') && !T.officeMd(businessCfg).includes('rounds card'));
+  assert.doesNotMatch(pa + eng + rev + md, /linked:[^.]*has no effect/);
+  assert.ok(md.includes('The job\'s `project:` does not carry over to its tasks') && md.includes('runs in place with no branch, tests or review') && md.includes('no card is made'));
+  assert.ok(!md.includes('Work only in the project\'s linked folder') && softwareCfg.staff.every((x) => !x.rules.some((r) => /linked folder/.test(r))));
   assert.doesNotMatch(pa + eng + rev + md, /[\u2013\u2014]/);
 });
 
