@@ -132,7 +132,7 @@ const callOf = (word) => calls().find((c) => c.msg.includes(word));
 const wtDir = (e) => path.join(e.dir, 'worktrees');
 const wts = (e) => { try { return fs.readdirSync(wtDir(e)); } catch { return []; } };
 let n = 0;
-const test = async (name, fn) => { await fn(); n++; console.log(`ok ${n} ${name}`); };
+const test = async (name, fn) => { if (process.env.ONLY && !name.startsWith(process.env.ONLY)) return; await fn(); n++; console.log(`ok ${n} ${name}`); }; // ONLY=<start of a name>: just those
 
 (async () => {
   const soft = office('soft', 'software');
@@ -1679,6 +1679,45 @@ const t = setInterval(() => { if (fs.existsSync(${JSON.stringify(pidFile)}) && O
     assert.strictEqual(fs.readFileSync(f, 'utf8'), '{ not json', 'the damaged file is left as it is');
     fs.writeFileSync(f, good); assert.strictEqual(e.gates.offerJob(job).approval, a.id);
     assert.strictEqual((await e.gates.decidePush('pj', a.id, 'approved').done).ok, true);
+  });
+
+  // ---- final wave
+  const wave = (name) => { const e = office(name, 'software'); const d = mkRepo(`${name}-repo`); return { e, d, p: project(e, `${name} shop`, d), s: e.staff }; };
+  const over = (e, id) => ['done', 'failed', 'stopped'].includes(e.status(id));
+
+  await test('A1: a merge folder a dead office left blocks no merge, and the next start removes it', async () => {
+    const { e, d, p, s } = wave('wa1');
+    e.job('j1', p); e.jobs.setStatus('j1', 'approved');
+    e.put('a1', `staff: ${s[0]}\nproject: ${p}\njob: j1\nkind: code`, 'Add one\nWRITE one.txt from a1');
+    e.tasks.scan(); await until(() => R.branchExists(d, 'office/j1'));
+    const dead = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-office-merge-')); git(d, 'worktree', 'add', path.join(dead, 'wt'), 'office/j1'); // an older office died mid-merge
+    await until(() => over(e, 'a1'), 30000);
+    assert.strictEqual(e.status('a1'), 'done', e.tasks.read('a1').result);
+    assert.strictEqual(show(d, 'office/j1:one.txt'), 'from a1');
+    restart(e);
+    assert.ok(!fs.existsSync(dead) && !R.listWorktrees(d).some((w) => w.dir.includes('ai-office-merge-')), 'the leftover is gone');
+    assert.strictEqual(git(d, 'symbolic-ref', '--short', 'HEAD'), 'main');
+  });
+
+  await test('A2: the boss has the job branch open: the task holds with the reason, nothing in that folder moves; Start finishes it', async () => {
+    const { e, d, p, s } = wave('wa2');
+    e.job('j1', p); e.jobs.setStatus('j1', 'approved');
+    e.put('a1', `staff: ${s[0]}\nproject: ${p}\njob: j1\nkind: code`, 'Add one LONG\nWRITE one.txt from a1');
+    e.tasks.scan(); await until(() => e.status('a1') === 'working');
+    git(d, 'checkout', '-q', 'office/j1'); const at = git(d, 'rev-parse', 'HEAD');
+    const why = 'The branch office/j1 is open in the project folder. Switch that folder to another branch, then press Start on the job.';
+    await until(() => (e.tasks.board().checking.find((c) => c.id === 'a1') || {}).reason === why, 30000);
+    await sleep(500);
+    assert.strictEqual(e.status('a1'), 'checking');
+    assert.strictEqual(git(d, 'rev-parse', 'HEAD'), at); assert.strictEqual(git(d, 'rev-parse', 'office/j1'), at, 'the branch did not move');
+    assert.strictEqual(git(d, 'status', '--porcelain'), '');
+    assert.ok(e.said.some((x) => x.includes(why)), 'said in the chat');
+    const again = restart(e); await sleep(1500); assert.strictEqual(again.status('a1'), 'checking', 'still held after a restart');
+    git(d, 'checkout', '-q', 'main');
+    assert.strictEqual(again.gates.recheck('j1').ok, true);
+    await until(() => over(again, 'a1'), 30000);
+    assert.strictEqual(again.status('a1'), 'done', again.tasks.read('a1').result);
+    assert.strictEqual(show(d, 'office/j1:one.txt'), 'from a1');
   });
 
   fs.rmSync(tmp, { recursive: true, force: true });

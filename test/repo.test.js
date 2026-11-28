@@ -569,6 +569,31 @@ try {
     assert.deepStrictEqual(R.plainRepo(ok), { ok: true });
     assert(R.removeWorktree(ok, W('pok'), root).ok);
   });
+  test('A1: merge never checks out the job branch, merges exactly the commit given, and leftovers of a killed merge are removed', () => {
+    const d = mk('a1'); const base = R.state(d).branch;
+    R.createBranch(d, 'office/aj', base);
+    const wt = W('a1t'); assert(R.addWorktree(d, wt, 'office/a1t', 'office/aj', root).ok);
+    fs.writeFileSync(path.join(wt, 'b.txt'), 'b'); R.commitAll(d, wt, 'office/a1t', root, 'b');
+    const reviewed = G(d, 'rev-parse', 'office/a1t');
+    fs.writeFileSync(path.join(wt, 'c.txt'), 'c'); R.commitAll(d, wt, 'office/a1t', root, 'c (not reviewed)');
+    // a merge folder an office that died left behind, detached as the office makes it: it blocks nothing
+    const dead = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-office-merge-')); G(d, 'worktree', 'add', '--detach', path.join(dead, 'wt'), 'office/aj');
+    const m = R.merge(d, 'office/aj', reviewed, 'office/a1t'); assert(m.ok, m.err);
+    assert.strictEqual(G(d, 'show', 'office/aj:b.txt'), 'b');
+    assert(!R.git(d, ['show', 'office/aj:c.txt']).ok, 'only the commit given was merged');
+    assert.match(G(d, 'log', '-1', '--format=%s', 'office/aj'), /^Merge office\/a1t into office\/aj$/);
+    assert(!R.listWorktrees(d).some((w) => w.branch === 'office/aj'), 'the job branch is checked out nowhere');
+    // an older office's leftover had the job branch checked out: it is not the user's, the merge still works; recover drops it
+    const old = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-office-merge-')); G(d, 'worktree', 'add', path.join(old, 'wt'), 'office/aj');
+    assert(R.merge(d, 'office/aj', 'office/a1t', 'office/a1t').ok);
+    R.dropMergeLeftovers(d);
+    assert.strictEqual(R.listWorktrees(d).length, 2, 'only the project and the task worktree are left');
+    assert(!fs.existsSync(dead) && !fs.existsSync(old));
+    // the user's own worktree on the job branch: refused, nothing moved
+    const before = G(d, 'rev-parse', 'office/aj'), mine = path.join(tmp, 'a1-mine'); G(d, 'worktree', 'add', mine, 'office/aj');
+    const r = R.merge(d, 'office/aj', 'office/a1t'); assert(!r.ok && r.open, 'refused while open');
+    assert.strictEqual(G(d, 'rev-parse', 'office/aj'), before);
+  });
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
