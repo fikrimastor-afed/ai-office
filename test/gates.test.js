@@ -1888,6 +1888,21 @@ const t = setInterval(() => { if (fs.existsSync(${JSON.stringify(pidFile)}) && O
     assert.ok(!e2.said.some((x) => x.includes(w2)), e2.said.join('\n'));
   });
 
+  await test('A7b: a coding task of a job that continues a small task fails before running; it never completes the job', async () => {
+    const { e, d, p, s } = wave('wa7b');
+    e.put('s1', `staff: ${s[0]}\nproject: ${p}\nkind: code`, 'Small A7b\nWRITE small.txt from s1');
+    e.tasks.scan(); await until(() => over(e, 's1')); assert.strictEqual(e.status('s1'), 'done');
+    e.job('j1', p); e.jobs.setStatus('j1', 'approved');
+    e.put('f1', `staff: ${s[0]}\nproject: ${p}\njob: j1\nkind: code\ncontinues: s1`, 'Job on a small line A7b\nWRITE f.txt from f1');
+    e.tasks.scan(); await until(() => over(e, 'f1'));
+    assert.strictEqual(e.status('f1'), 'failed'); assert.strictEqual(e.tasks.read('f1').result, 'This task continues work that is not part of its job. Write it as a new task in the job.');
+    assert.ok(!callOf('Job on a small line A7b'), 'never run'); assert.ok(!R.branchExists(d, 'office/j1'));
+    assert.strictEqual(show(d, 'office/s1:f.txt'), null);
+    e.put('s2', `staff: ${s[0]}\ncontinues: s1`, 'Small follow-up A7b\nWRITE g.txt from s2'); // a small task's follow-up is unchanged
+    e.tasks.scan(); await until(() => over(e, 's2'));
+    assert.strictEqual(e.status('s2'), 'done', e.tasks.read('s2').result); assert.strictEqual(show(d, 'office/s1:g.txt'), 'from s2');
+  });
+
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log(`\n${n} gates tests passed`);
 })().catch((e) => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* left */ } console.error(e); process.exit(1); });
