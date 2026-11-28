@@ -1744,6 +1744,33 @@ const t = setInterval(() => { if (fs.existsSync(${JSON.stringify(pidFile)}) && O
     assert.strictEqual(e.status('a4'), 'done'); assert.ok(e.tasks.read('a4').result.endsWith(IN_PLACE), e.tasks.read('a4').result);
   });
 
+  await test('A3: after a restart a follow-up of a small task goes on with its branch, and Run again on a cut-off task reopens its branch', async () => {
+    const { e, d, p, s } = wave('wa3');
+    e.put('s1', `staff: ${s[0]}\nproject: ${p}\nkind: code`, 'Small A3\nWRITE small.txt from s1');
+    e.tasks.scan(); await until(() => over(e, 's1')); assert.strictEqual(e.status('s1'), 'done');
+    const e2 = restart(e);
+    e2.put('s3', `staff: ${s[0]}\nproject: ${p}\ncontinues: s1`, 'Even more A3\nWRITE even.txt from s3');
+    e2.tasks.scan(); await until(() => over(e2, 's3'));
+    const t3 = e2.tasks.read('s3'); assert.strictEqual(t3.status, 'done', t3.result);
+    assert.strictEqual(t3.branch, 'office/s1'); assert.strictEqual(show(d, 'office/s1:small.txt'), 'from s1'); assert.strictEqual(show(d, 'office/s1:even.txt'), 'from s3');
+    assert.ok(!R.branchExists(d, 'office/s3'));
+    e2.job('j1', p); e2.jobs.setStatus('j1', 'approved');
+    e2.put('w1', `staff: ${s[1]}\nproject: ${p}\njob: j1\nkind: code`, 'Long work A3 LONG');
+    e2.tasks.scan(); await until(() => e2.status('w1') === 'working');
+    fs.writeFileSync(path.join(e2.dir, 'worktrees', 'w1', 'wip.txt'), 'half done\n'); // what the staff had written when the office died
+    const e3 = restart(e2);
+    assert.strictEqual(e3.status('w1'), 'stopped'); assert.strictEqual(show(d, 'office/w1:wip.txt'), 'half done', 'saved to its branch');
+    const rr = e3.tasks.rerun('w1');
+    await until(() => e3.status(rr.id) === 'working');
+    assert.strictEqual(e3.tasks.read(rr.id).branch, 'office/w1');
+    assert.ok(fs.readFileSync(path.join(e3.dir, 'worktrees', 'w1', 'wip.txt'), 'utf8').includes('half done'), 'the reopened copy holds the work');
+    await until(() => over(e3, rr.id), 30000);
+    assert.strictEqual(e3.status(rr.id), 'done', e3.tasks.read(rr.id).result);
+    assert.strictEqual(show(d, 'office/j1:wip.txt'), 'half done');
+    assert.strictEqual(e3.jobs.get('j1').status, 'approved', 'jobs settle through the server; the plan is met by the rerun');
+    assert.ok(e3.jobs.met(e3.tasks.read('w1'), e3.tasks.list()));
+  });
+
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log(`\n${n} gates tests passed`);
 })().catch((e) => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* left */ } console.error(e); process.exit(1); });
