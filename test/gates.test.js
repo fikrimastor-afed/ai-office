@@ -104,7 +104,7 @@ function engine(dir, extra = {}, gopts = {}) {
   const loadCfg = () => JSON.parse(fs.readFileSync(path.join(dir, 'office.json'), 'utf8'));
   const e = { dir, said: [], ended: [], seen: [], offices: [] };
   e.jobs = new Jobs(dir, { tasks: () => e.tasks.list(), office: () => e.gates.served(), reruns: () => e.tasks.reruns(), onChange: (j) => { if (j.status === 'approved') e.gates.jobApproved(j.id); } });
-  e.gates = new Gates({ dir, loadCfg, jobOf: (id) => e.jobs.get(id), say: (t) => e.said.push(t), ...gopts });
+  e.gates = new Gates({ dir, loadCfg, jobOf: (id) => e.jobs.get(id), say: (t) => e.said.push(t), onJobBranch: (id, sha) => e.jobs.setBase(id, sha), ...gopts });
   e.tasks = new Tasks(dir, {
     access: (id, o) => access(dir, id, o), claude: resolveClaude, env: chatEnv, loadCfg,
     onStart: () => {}, onEnd: (t, r) => { e.ended.push([t.id, t.status, r]); if (t.office) e.offices.push(t.id); }, jobOf: (t) => e.jobs.get(t.job), gates: e.gates, ...extra,
@@ -1480,7 +1480,8 @@ const t = setInterval(() => { if (fs.existsSync(${JSON.stringify(pidFile)}) && O
     const [a] = pending(e); assert.strictEqual(pending(e).length, 1);
     assert.strictEqual(a.action, 'Push branch office/pj to origin'); assert.strictEqual(a.kind, 'push'); assert.strictEqual(a.ref, 'pj');
     const card = e.gates.pushCard('pj');
-    assert.strictEqual(card.details, `Project: ${e.gates.pushRec('pj').project}\nPushes to: ${bare}\nBranch: office/pj\n\nChanges:\n    p1.txt | 1 +\n     1 file changed, 1 insertion(+)\n\nApprove pushes this one branch with your own git login. Nothing else is pushed.\nTo open a pull request afterwards: gh pr create --head office/pj`);
+    const since = `Since commit ${e.gates.pushRec('pj').base.slice(0, 7)}: ${git(d, 'rev-list', '--count', `${e.gates.pushRec('pj').base}..office/pj`)} new commits\n`; // A4: the commit the job's branch was cut from
+    assert.strictEqual(card.details, `Project: ${e.gates.pushRec('pj').project}\nPushes to: ${bare}\nBranch: office/pj\n${since}\nChanges:\n    p1.txt | 1 +\n     1 file changed, 1 insertion(+)\n\nApprove pushes this one branch with your own git login. Nothing else is pushed.\nTo open a pull request afterwards: gh pr create --head office/pj`);
     assert.ok(e.gates.pushCard('pj').details.endsWith('gh pr create --head office/pj'));
     for (let i = 0; i < 3; i++) { assert.strictEqual(e.gates.offerJob(job).approval, a.id); e.gates.pushCards(); } assert.strictEqual(pushes(e).length, 1, 'still one card');
     assert.strictEqual(remoteBranches(bare), before, 'nothing is pushed before the boss says so');
@@ -1769,6 +1770,25 @@ const t = setInterval(() => { if (fs.existsSync(${JSON.stringify(pidFile)}) && O
     assert.strictEqual(show(d, 'office/j1:wip.txt'), 'half done');
     assert.strictEqual(e3.jobs.get('j1').status, 'approved', 'jobs settle through the server; the plan is met by the rerun');
     assert.ok(e3.jobs.met(e3.tasks.read('w1'), e3.tasks.list()));
+  });
+
+  await test('A4: the push card shows the changes since the commit the job branch was cut from, whatever the boss has checked out now', async () => {
+    const { e, d, p, s } = wave('wa4');
+    const bare = path.join(tmp, 'wa4.git'); git(tmp, 'init', '-q', '--bare', bare); git(d, 'remote', 'add', 'origin', bare);
+    const start = git(d, 'rev-parse', 'main');
+    e.job('j1', p); e.jobs.setStatus('j1', 'approved');
+    e.put('a1', `staff: ${s[0]}\nproject: ${p}\njob: j1\nkind: code`, 'A4 work\nWRITE one.txt from a1');
+    e.tasks.scan(); await until(() => over(e, 'a1'), 30000); assert.strictEqual(e.status('a1'), 'done');
+    assert.strictEqual(e.jobs.get('j1').base, start, 'recorded when the branch was made');
+    git(d, 'checkout', '-q', '-b', 'release'); git(d, 'merge', '-q', '--no-edit', 'office/j1'); // the boss now sits on a branch that has the job in it
+    assert.strictEqual(e.gates.offerJob('j1').ok, true);
+    const card = e.gates.pushCard('j1').details;
+    assert.match(card, /one\.txt/, card);
+    assert.ok(card.includes(`Since commit ${start.slice(0, 7)}: `) && /: \d+ new commits?\n/.test(card), card);
+    e.put('k1', `staff: ${s[0]}\nproject: ${p}\nkind: code`, 'A4 small\nWRITE k.txt k');
+    e.tasks.scan(); await until(() => over(e, 'k1')); assert.strictEqual(e.status('k1'), 'done');
+    git(d, 'checkout', '-q', 'main'); assert.strictEqual(e.gates.offerTask(e.tasks.read('k1')).ok, true);
+    const kc = e.gates.pushCard('k1').details; assert.match(kc, /k\.txt/, kc); assert.ok(kc.includes(`Since commit ${git(d, 'rev-parse', 'release').slice(0, 7)}: 1 new commit\n`), kc);
   });
 
   fs.rmSync(tmp, { recursive: true, force: true });
