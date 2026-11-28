@@ -800,6 +800,96 @@ const test = async (name, fn) => { await fn(); n++; console.log(`ok ${n} ${name}
         await new Promise((r) => setTimeout(r, 300));
       }
     });
+
+    await test('job routes: stop, start and push answer a plain error in a business office and for bad ids; GET /api/tasks lists checking', async () => {
+      const t = (await req('GET', '/api/tasks')).body; assert.deepStrictEqual(t.checking, []);
+      for (const u of ['/api/jobs/x/stop', '/api/jobs/x/start', '/api/jobs/x/push', '/api/tasks/x/push']) {
+        const r = await req('POST', u, {}); assert.strictEqual(r.status, 400, u); assert.strictEqual(r.body.error, 'Jobs and branches are for software offices.');
+      }
+      const dir9 = path.join(tmp, 'office9'); const cfg9 = G.buildConfig({ company: 'Nine', pa: 'Hana', type: 'software', staff: D.SOFTWARE_STAFF.slice(0, 2).map(({ name, role, job }) => ({ name, role, job })) }); G.writeOffice(dir9, cfg9);
+      const req9 = (m, u, b) => req(m, u, b, { 'x-office-key': cfg9.key });
+      const srv9 = createServer(dir9), p0 = port; port = await srv9.listen(0);
+      try {
+        for (const u of ['/api/jobs/..%2Fx/stop', '/api/jobs/..%2Fx/start', '/api/jobs/..%2F..%2Fjobs%2Fx/push', '/api/jobs/nojob/stop', '/api/jobs/nojob/start', '/api/jobs/nojob/push', '/api/tasks/..%2Fx/push', '/api/tasks/notask/push']) {
+          const r = await req9('POST', u, {}); assert.ok([400, 404].includes(r.status), `${u} ${r.status}`); assert.ok(r.body.error);
+        }
+      } finally { await srv9.close(); port = p0; }
+    });
+
+    await test('POST /api/jobs/<id>/stop: the job is stopped, its running and waiting tasks are stopped, the manager hears once', async () => {
+      const dir9 = path.join(tmp, 'office9b'); const cfg9 = G.buildConfig({ company: 'Nine', pa: 'Hana', type: 'software', staff: D.SOFTWARE_STAFF.slice(0, 2).map(({ name, role, job }) => ({ name, role, job })) }); G.writeOffice(dir9, cfg9);
+      const req9 = (m, u, b) => req(m, u, b, { 'x-office-key': cfg9.key });
+      require('../lib/office').setAutoApprovePlans(dir9, true);
+      const srv9 = createServer(dir9), p0 = port; port = await srv9.listen(0);
+      const until = async (fn, n = 100) => { for (let i = 0; i < n; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 100)); } throw new Error('timeout'); };
+      const prompts = () => fs.readFileSync(callLog, 'utf8').trim().split('\n').map(JSON.parse);
+      const w = (...x) => path.join(dir9, ...x), irfan = cfg9.staff[0].id;
+      const task = async (id) => (await req9('GET', '/api/tasks')).body.list.find((x) => x.id === id);
+      try {
+        fs.writeFileSync(w('jobs', 'js1.md'), '---\n---\nLogin page\n\nThe plan\n');
+        fs.writeFileSync(w('tasks', 'js1a.md'), `---\nstaff: ${irfan}\njob: js1\nstatus: new\n---\nLONG build it\n`);
+        fs.writeFileSync(w('tasks', 'js1b.md'), `---\nstaff: ${irfan}\njob: js1\nneeds: js1a\nstatus: new\n---\nthen test it\n`);
+        await until(async () => (await req9('GET', '/api/tasks')).body.active.some((a) => a.id === 'js1a'));
+        const r = await req9('POST', '/api/jobs/js1/stop', {}); assert.strictEqual(r.status, 200, JSON.stringify(r.body)); assert.strictEqual(r.body.stopped, 2);
+        assert.strictEqual((await req9('GET', '/api/jobs')).body.find((j) => j.id === 'js1').status, 'stopped');
+        await until(async () => (await task('js1a')).status === 'stopped' && (await task('js1b')).status === 'stopped');
+        const line = '[Office update, not from the boss] Job Login page was stopped by the boss. 2 tasks were stopped.';
+        await until(() => prompts().some((m) => m.startsWith(line))); await new Promise((r) => setTimeout(r, 700));
+        assert.strictEqual(prompts().filter((m) => m.includes('Job Login page')).length, 1, 'one manager run');
+        assert.strictEqual((await req9('POST', '/api/jobs/js1/stop', {})).status, 409, 'a stopped job cannot be stopped again');
+        assert.strictEqual((await req9('GET', '/api/jobs')).body.find((j) => j.id === 'js1').status, 'stopped');
+        // a job still waiting for the plan OK is rejected on its card, not stopped here
+        require('../lib/office').setAutoApprovePlans(dir9, false);
+        fs.writeFileSync(w('jobs', 'js2.md'), '---\n---\nWaiting job\n'); fs.writeFileSync(w('tasks', 'js2a.md'), `---\nstaff: ${irfan}\njob: js2\nstatus: new\n---\nx\n`);
+        await until(async () => (await req9('GET', '/api/approvals')).body.some((a) => a.kind === 'plan' && a.ref === 'js2'));
+        assert.strictEqual((await req9('POST', '/api/jobs/js2/stop', {})).status, 409);
+      } finally { await srv9.close(); port = p0; await new Promise((r) => setTimeout(r, 300)); }
+    });
+
+    await test('POST /api/jobs/<id>/start looks at the project again and says why it still cannot; POST push asks again after a no', async () => {
+      const { spawnSync } = require('child_process');
+      if (spawnSync('git', ['--version']).status !== 0) { console.log('skip: git is not installed'); return; }
+      const O = require('../lib/office');
+      const dirA = path.join(tmp, 'office10'); const cfgA = G.buildConfig({ company: 'Ten', pa: 'Hana', type: 'software', staff: D.SOFTWARE_STAFF.slice(0, 2).map(({ name, role, job }) => ({ name, role, job })) }); G.writeOffice(dirA, cfgA);
+      const g = (cwd, ...a) => { const r = spawnSync('git', a, { cwd, encoding: 'utf8' }); assert.strictEqual(r.status, 0, `git ${a.join(' ')}: ${r.stderr}`); return r.stdout.trim(); };
+      const repo = path.join(tmp, 'repo10'); fs.mkdirSync(repo);
+      for (const a of [['init', '-q'], ['symbolic-ref', 'HEAD', 'refs/heads/main'], ['config', 'user.name', 't'], ['config', 'user.email', 't@t']]) g(repo, ...a);
+      fs.writeFileSync(path.join(repo, 'a.txt'), 'a\n'); g(repo, 'add', '-A'); g(repo, 'commit', '-q', '-m', 'first');
+      const bare = path.join(tmp, 'bare10.git'); fs.mkdirSync(bare); g(bare, 'init', '-q', '--bare'); g(repo, 'remote', 'add', 'origin', bare); g(repo, 'push', '-q', 'origin', 'main');
+      const pid = O.createProject(dirA, { title: 'Shop' }).id; O.updateProject(dirA, pid, { linked: repo }); O.setAutoApprovePlans(dirA, true);
+      const reqA = (m, u, b) => req(m, u, b, { 'x-office-key': cfgA.key });
+      const srvA = createServer(dirA), p0 = port; port = await srvA.listen(0);
+      const until = async (fn, n = 300) => { for (let i = 0; i < n; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 100)); } throw new Error('timeout'); };
+      const w = (...x) => path.join(dirA, ...x), irfan = cfgA.staff.find((s) => s.name === 'Irfan').id;
+      const pending = async (id) => (await reqA('GET', '/api/approvals')).body.filter((a) => a.kind === 'push' && a.ref === id && a.status === 'pending');
+      try {
+        fs.writeFileSync(path.join(repo, 'a.txt'), 'dirty\n'); // an uncommitted change: the job is held
+        fs.writeFileSync(w('jobs', 'st1.md'), `---\nproject: ${pid}\n---\nHeld job\n\nPlan\n`);
+        fs.writeFileSync(w('tasks', 'st1a.md'), `---\nstaff: ${irfan}\nproject: ${pid}\njob: st1\nkind: code\nstatus: new\n---\nDo it\n`);
+        await until(async () => ((await reqA('GET', '/api/tasks')).body.waiting.find((x) => x.id === 'st1a') || {}).reason && /committed/.test((await reqA('GET', '/api/tasks')).body.waiting.find((x) => x.id === 'st1a').reason));
+        const held = await reqA('POST', '/api/jobs/st1/start', {}); assert.strictEqual(held.status, 409); assert.match(held.body.error, /not committed/);
+        g(repo, 'commit', '-q', '-am', 'clean');
+        const ok = await reqA('POST', '/api/jobs/st1/start', {}); assert.strictEqual(ok.status, 200, JSON.stringify(ok.body)); assert.strictEqual(ok.body.ok, true);
+        await until(async () => (await pending('st1')).length === 1);
+        // no: nothing is pushed; the boss can ask again from the job row
+        const a = (await pending('st1'))[0];
+        assert.strictEqual((await reqA('POST', `/api/approvals/${a.id}/decide`, { decision: 'rejected' })).status, 200);
+        assert.strictEqual((await reqA('GET', '/api/jobs')).body.find((j) => j.id === 'st1').push.state, 'rejected');
+        const again = await reqA('POST', '/api/jobs/st1/push', {}); assert.strictEqual(again.status, 200, JSON.stringify(again.body)); assert.ok(again.body.approval);
+        const p2 = await pending('st1'); assert.strictEqual(p2.length, 1); assert.strictEqual(p2[0].id, again.body.approval);
+        assert.strictEqual((await reqA('POST', '/api/jobs/st1/push', {})).body.approval, again.body.approval, 'a card that waits is the answer, never a second one');
+        // a small task (no job): its own route
+        fs.writeFileSync(w('tasks', 'sm1.md'), `---\nstaff: ${irfan}\nproject: ${pid}\nkind: code\nstatus: new\n---\nSmall one\n`);
+        await until(async () => (await pending('sm1')).length === 1);
+        const sa = (await pending('sm1'))[0]; assert.strictEqual((await reqA('POST', `/api/approvals/${sa.id}/decide`, { decision: 'rejected' })).status, 200);
+        assert.strictEqual((await reqA('GET', '/api/tasks')).body.list.find((x) => x.id === 'sm1').push.state, 'rejected');
+        const sb = await reqA('POST', '/api/tasks/sm1/push', {}); assert.strictEqual(sb.status, 200, JSON.stringify(sb.body)); assert.ok(sb.body.approval);
+        // no record of a branch: the reason, plainly
+        fs.writeFileSync(w('jobs', 'st2.md'), '---\n---\nNo branch\n');
+        await until(async () => (await reqA('GET', '/api/jobs')).body.some((j) => j.id === 'st2'));
+        const none = await reqA('POST', '/api/jobs/st2/push', {}); assert.strictEqual(none.status, 409); assert.ok(none.body.error.length > 5);
+      } finally { await srvA.close(); port = p0; await new Promise((r) => setTimeout(r, 300)); }
+    });
   } finally {
     await srv.close();
     fs.rmSync(tmp, { recursive: true, force: true });

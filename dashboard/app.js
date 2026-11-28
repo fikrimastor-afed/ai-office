@@ -34,7 +34,11 @@ const views = ['office', 'staff', 'projects', 'inbox', 'settings'];
 
 async function load(areas = ['office', 'staff', 'projects', 'inbox', 'approvals']) {
   const map = { office: 'office', staff: 'staff', projects: 'projects', inbox: 'inbox', approvals: 'approvals' };
-  await Promise.all(areas.map(async (a) => { S[a] = await api(map[a]); }));
+  await Promise.all(areas.map(async (a) => {
+    const r = await api(map[a]);
+    if (a === 'approvals') { S.damaged = Array.isArray(r) ? '' : String(r.damaged || ''); S.approvals = Array.isArray(r) ? r : (r.approvals || []); } // damaged: an office record file cannot be read
+    else S[a] = r;
+  }));
   if (areas.includes('projects') && S.sel.project) S.project = await api(`projects/${encodeURIComponent(S.sel.project)}`).catch(() => null);
 }
 
@@ -268,15 +272,24 @@ function renderOkButton() {
   b.innerHTML = n ? `${icon('hand')}<b>${n}</b> need your OK${icon(S.okOpen ? 'chevron-right' : 'chevron-left')}`
     : `${icon('check')}All clear${icon(S.okOpen ? 'chevron-right' : 'chevron-left')}`;
 }
+// The text of a card, always as text. A plan lists its tasks; a rounds or push card keeps its lines (findings, changes) as they are.
+function okDetails(a) {
+  if (a.kind === 'plan') {
+    const lines = String(a.details).split('\n');
+    return `<div class="okc plan">${lines.map((l) => (l.startsWith('- ') ? `<div class="pt">${esc(l.slice(2))}</div>` : l.trim() ? `<div>${esc(l)}</div>` : '<div class="gap"></div>')).join('')}</div>`;
+  }
+  return `<div class="okc${a.kind === 'rounds' || a.kind === 'push' ? ' mono' : ''}">${esc(a.details)}</div>`;
+}
 function okItem(a) {
   const who = staffById(a.from);
   const done = a.status !== 'pending';
   return `<div class="oki ${done ? 'done' : ''}">
     <div class="okh2">${who ? av(who) : ''}<b>${esc(who ? who.name : a.from)}</b><span class="faint">${when(a.created)}</span>${a.project ? `<span class="proj">${esc(a.project)}</span>` : ''}</div>
-    <div class="okq">${esc(a.action)}</div>${a.details ? `<div class="okc">${esc(a.details)}</div>` : ''}
+    <div class="okq">${esc(a.action)}</div>${a.details ? okDetails(a) : ''}
     ${a.tool ? `<div class="okc faint">${done ? '' : `If you approve, ${esc(who ? who.name : a.from)} does it right away. `}Exact action: <span class="mono">${esc(a.tool)} ${esc(a.input || '')}</span></div>` : ''}
     ${done ? `<div class="okdone ${a.status}">${icon(a.status === 'approved' ? 'check' : 'x')}${a.status === 'approved' ? 'Approved' : 'Rejected'} ${when(a.decided)}${a.used ? `, done ${when(a.used)}` : ''}</div>`
-    : `<div class="okb"><button class="btn ok" data-ok="${esc(a.id)}" data-d="approved">${icon('check')}Approve</button><button class="btn" data-ok="${esc(a.id)}" data-d="rejected">${icon('x')}Reject</button>${who ? `<button class="btn ghost" style="margin-left:auto" data-ask="${esc(a.id)}">${icon('message-circle')}Ask</button>` : ''}</div>`}
+    : a.kind === 'rounds' ? `<div class="okb wrapb"><button class="btn ok" data-ok="${esc(a.id)}" data-d="accept"${S.damaged ? ' disabled' : ''}>${icon('check')}Accept as it is</button><button class="btn" data-ok="${esc(a.id)}" data-d="again"${S.damaged ? ' disabled' : ''}>${icon('refresh-cw')}One more round</button><button class="btn" data-ok="${esc(a.id)}" data-d="stop"${S.damaged ? ' disabled' : ''}>${icon('x')}Stop the task</button></div>`
+    : `<div class="okb"><button class="btn ok" data-ok="${esc(a.id)}" data-d="approved"${S.damaged ? ' disabled' : ''}>${icon('check')}Approve</button><button class="btn" data-ok="${esc(a.id)}" data-d="rejected"${S.damaged ? ' disabled' : ''}>${icon('x')}Reject</button>${who ? `<button class="btn ghost" style="margin-left:auto" data-ask="${esc(a.id)}">${icon('message-circle')}Ask</button>` : ''}</div>`}
   </div>`;
 }
 function renderOk() {
@@ -285,8 +298,9 @@ function renderOk() {
   // newest decision first; only what still needs the boss stays on the first tab
   const decided = S.approvals.filter((a) => a.status !== 'pending').sort((a, b) => String(b.decided || '').localeCompare(String(a.decided || '')));
   const tab = S.okTab || 'waiting';
+  const bad = S.damaged ? `<div class="okdamaged">${icon('circle-alert')}<div>The office's records are damaged (${esc(S.damaged)}). Nothing can be approved until the file is restored or deleted.</div></div>` : '';
   const body = tab === 'waiting'
-    ? (n ? pendingOks().map(okItem).join('') : `<div class="okempty">${icon('party-popper')}All clear. Nothing waiting for you.</div>`)
+    ? (bad + (n ? pendingOks().map(okItem).join('') : `<div class="okempty">${icon('party-popper')}All clear. Nothing waiting for you.</div>`))
     : (decided.length ? decided.slice(0, 100).map(okItem).join('') + (decided.length > 100 ? `<div class="okempty">Showing the latest 100. All decisions are kept in approvals/.</div>` : '') : `<div class="okempty">${icon('clock')}No decisions yet.</div>`);
   $('#okDrawer').innerHTML = `<div class="okhead"><span class="okicon">${icon('hand')}</span>Needs your OK<span class="okn ${n ? '' : 'zero'}">${n}</span><button class="ibtn" data-oktoggle title="Close">${icon('x')}</button></div>
     <div class="oktabs"><div class="seg"><button class="${tab === 'waiting' ? 'on' : ''}" data-oktab="waiting">Waiting <span>${n}</span></button><button class="${tab === 'history' ? 'on' : ''}" data-oktab="history">History <span>${decided.length}</span></button></div></div>
@@ -470,6 +484,9 @@ function renderProjects() {
         <label class="lbl">Customer</label><input class="in" name="customer" value="${esc(p.customer)}">
         <label class="lbl">Linked folder (optional)</label><input class="in mono" name="linked" value="${esc(p.linked)}" placeholder="D:\\Kedai Ali\\website">
         <div class="faint" style="font-size:11.5px;margin-top:4px;line-height:1.5">A folder outside the office where this project's files live. Staff may work there. Paste its full path (in File Explorer, click the address bar and copy).</div>
+        ${S.office.type === 'software' ? `<div class="grid2"><div><label class="lbl">Test command</label><input class="in mono" name="test" value="${esc(p.test)}" placeholder="npm test"></div>
+        <div><label class="lbl">Setup command</label><input class="in mono" name="setup" value="${esc(p.setup)}" placeholder="npm ci"></div></div>
+        <div class="faint" style="font-size:11.5px;margin-top:4px;line-height:1.5">Run by the office in the task's own copy of the project. One plain command from the allowed lists, like npm test.</div><div class="pferr" id="pfErr" hidden></div>` : ''}
         <label class="lbl">Files</label>${p.files.length ? `<div class="mono muted" style="line-height:1.7">${p.files.map(esc).join('<br>')}</div>` : '<div class="muted">No files yet.</div>'}
         <label class="lbl">Folder</label><div class="mono muted">${esc(p.folder)}</div>
       </div>
@@ -477,8 +494,10 @@ function renderProjects() {
     $('#pf').oninput = () => S.dirty.add('project');
     $('#pSave').onclick = () => {
       const val = (n) => $(`#pf [name=${n}]`).value;
-      act(() => api(`projects/${p.id}`, 'PUT', { status: val('status'), deadline: val('deadline'), customer: val('customer'), linked: val('linked') }), 'Saved')
-        .then((np) => { S.dirty.delete('project'); S.project = np; return refresh(['projects']); });
+      const soft = S.office.type === 'software', er = $('#pfErr'); if (er) er.hidden = true;
+      act(() => api(`projects/${p.id}`, 'PUT', { status: val('status'), deadline: val('deadline'), customer: val('customer'), linked: val('linked'), ...(soft ? { test: val('test'), setup: val('setup') } : {}) }), 'Saved')
+        .then((np) => { S.dirty.delete('project'); S.project = np; return refresh(['projects']); })
+        .catch((e) => { if (er) { er.textContent = e.message; er.hidden = false; } }); // the server's own words stay on the page
     };
   }
   $('#projMem').innerHTML = `<div class="ph">${icon('brain', 'faint')}<h3>Notes</h3><span class="cnt">${p.notes.length}</span></div>
@@ -582,6 +601,7 @@ function renderSettings() {
       <span class="muted">Office folder</span><span class="mono">${esc(S.office.folder)}</span>
       <span class="muted">Dashboard</span><span class="mono">http://${esc(location.host)}</span>
       <span class="muted">Staff working at the same time</span><span><input class="in" id="parN" type="number" min="1" max="8" value="${esc(S.limit || 3)}" style="width:70px"> <button class="btn sm" id="parSave">Save</button><div class="muted" style="margin-top:4px">More at once is faster and uses your Claude plan faster.</div></span>
+      ${S.office.type === 'software' ? `<span class="muted">Start plans without asking me</span><span><label><input type="checkbox" id="autoPlans" ${S.office.autoApprovePlans === true ? 'checked' : ''}> On</label><div class="muted" style="margin-top:4px">When on, a job starts as soon as ${esc(pa().name)} writes its plan, with no OK from you. Off by default. Pushing to origin still needs your OK.</div></span>` : ''}
       <span class="muted">Agent teams in the terminal</span><span><label><input type="checkbox" id="teamsOn" ${S.office.agentTeams === true || (S.office.type === 'software' && S.office.agentTeams !== false) ? 'checked' : ''}> On</label><div class="muted" style="margin-top:4px">When you run claude in the office folder, the manager can lead your staff as a Claude Code agent team. Experimental. The dashboard does not use it.</div></span></div>
       <p class="muted" style="margin-top:16px;line-height:1.6">To change the company or manager's name, ask Claude in the office folder, for example <i>"rename the company to Kedai Ali Sdn Bhd"</i>. Everything is plain files: OFFICE.md explains each one.</p>`,
     addons: `<div class="featured"><div class="fhead"><img src="assets/invois-icon.png" alt=""><div><h2>invois.online</h2><div class="muted">Real quotations, invoices and payments for your sales and finance staff. Made by the team behind AI Office.</div></div></div>
@@ -619,6 +639,7 @@ function renderSettings() {
   wireSplits($('#v-settings'));
   $$('[data-s]').forEach((b) => { b.onclick = () => { S.settings = b.dataset.s; renderSettings(); }; });
   const ps = $('#parSave'); if (ps) ps.onclick = () => { ps.disabled = true; api('parallel', 'PUT', { n: Number($('#parN').value) }).then((r) => { S.limit = r.maxParallel; toast('Saved'); }, (er) => toast(er.message, true)).finally(() => { ps.disabled = false; }); };
+  const ap = $('#autoPlans'); if (ap) ap.onchange = () => { ap.disabled = true; api('auto-approve-plans', 'PUT', { on: ap.checked }).then((r) => { S.office.autoApprovePlans = r.autoApprovePlans; toast('Saved'); }, (er) => { toast(er.message, true); ap.checked = !ap.checked; }).finally(() => { ap.disabled = false; }); };
   const tm = $('#teamsOn'); if (tm) tm.onchange = () => { tm.disabled = true; api('agent-teams', 'PUT', { on: tm.checked }).then((r) => { S.office.agentTeams = r.agentTeams; toast('Saved'); }, (er) => { toast(er.message, true); tm.checked = !tm.checked; }).finally(() => { tm.disabled = false; }); };
   const ks = $('#keyShow'); if (ks) ks.onclick = () => { $('#keyV').textContent = KEY; ks.remove(); };
   if (S.settings === 'linked') {
@@ -784,34 +805,73 @@ function workLine(work) {
   }
   return `<div class="wstrip work one link" data-work="open">${icon('clock')}<div class="sq"><b>${work.length} staff working:</b> ${esc(work.map((t) => nameOfStaff(t.staff)).join(', '))}</div><span class="more">Show</span></div>`;
 }
+// Software offices: jobs on the board. A job shows while it works, or while its push needs the boss (a pushed one stays ten minutes).
+const PUSH = { waiting: 'Waiting for your OK to push', pushing: 'Pushing now', pushed: 'Pushed', failed: 'Push failed', blocked: 'Push failed', rejected: 'Not pushed' };
+const pushShown = (p) => !!p && !!PUSH[p.state] && (p.state !== 'pushed' || Date.now() - Date.parse((p.pushed || {}).at) < 600000);
+const softJobs = () => (S.office.type === 'software' ? (S.jobs || []).filter((j) => ['approved', 'working'].includes(j.status) || (['done', 'stopped'].includes(j.status) && pushShown(j.push))) : []);
+const softSmall = () => (S.office.type === 'software' ? (S.small || []).filter((t) => !t.job && pushShown(t.push)) : []); // finished small tasks whose branch is waiting to be pushed
+const hasBoard = () => !!((S.tasks || []).length || (S.interrupted || []).length || (S.waiting || []).length || (S.checking || []).length || softJobs().length || softSmall().length);
+const stageText = (t) => (t.stage === 'tests' ? 'Testing' : t.stage === 'review' ? `In review (round ${Math.max(1, Number(t.round) || 1)})` : 'Merging');
+const pushLine = (p, id, of) => {
+  const out = String(((p.pushed || {}).out) || '').split('\n').find((l) => l.trim()) || '';
+  const btn = p.state === 'failed' || p.state === 'blocked' ? `<button class="btn sm" data-jobact="push" data-of="${of}" data-id="${esc(id)}">Push again</button>` : p.state === 'rejected' ? `<button class="btn sm" data-jobact="push" data-of="${of}" data-id="${esc(id)}">Ask to push</button>` : '';
+  return `<div class="wkpush ${esc(p.state)}">${icon(p.state === 'pushed' ? 'check' : p.state === 'waiting' ? 'hand' : 'git-branch')}<div class="sq"><b>${esc(PUSH[p.state])}</b>${(p.state === 'failed' || p.state === 'blocked') && out ? `<span class="now why">${esc(out.slice(0, 160))}</span>` : ''}</div>${btn}</div>`;
+};
+function workRow(t) {
+  const p = personOf(t.staff) || { name: t.staff }, asked = t.from && t.from !== 'pa' && t.from !== t.staff ? personOf(t.from) : null;
+  return `<div class="wk" data-task="${esc(t.id)}">${p.colour ? av(p) : ''}<div class="sq"><div class="l1"><b>${esc(p.name)}</b><span class="faint">${since(t.created)}</span></div><div class="ti">${esc(t.title || t.id)}${asked ? ` <span class="faint">(asked by ${esc(asked.name)})</span>` : ''}</div><span class="now">${esc(t.step || 'Starting')}</span></div><button class="btn sm" data-stoptask="${esc(t.id)}">Stop</button></div>`;
+}
+function checkRow(t) {
+  const p = personOf(t.staff) || { name: t.staff };
+  return `<div class="wk chk" data-chk="${esc(t.id)}">${p.colour ? av(p) : ''}<div class="sq"><div class="l1"><b>${esc(p.name)}</b></div><div class="ti">${esc(t.title || t.id)}</div><span class="now">${esc(stageText(t))}</span>${t.reason ? `<span class="now why">${esc(t.reason)}</span>` : ''}</div><button class="btn sm" data-stoptask="${esc(t.id)}">Stop</button></div>`;
+}
+function waitRow(t, work, wait) {
+  const p = t.staff && personOf(t.staff);
+  const names = (t.waitingFor || []).map((id) => { const r = work.find((x) => x.id === id) || wait.find((x) => x.id === id); return r && r.staff ? nameOfStaff(r.staff) : r && r.title ? r.title : id; });
+  const stuck = (t.blockedBy || [])[0];
+  const why = stuck ? 'Stuck: a task it needs was stopped or failed' : t.reason && S.office.type === 'software' ? t.reason : names.length ? `Waiting for ${names.join(', ')}` : t.staff && work.some((x) => x.staff === t.staff) ? `After ${nameOfStaff(t.staff)}'s current task` : !t.staff && t.role ? `Next free ${t.role}` : `In line (at most ${S.limit} work at once)`;
+  return `<div class="wk cut" data-task="${esc(t.id)}">${p && p.colour ? av(p, 'grey') : t.role && !p ? `<span class="badge">${esc(t.role)}</span>` : ''}<div class="sq"><div class="l1">${p || t.staff ? `<b>${esc(p ? p.name : t.staff)}</b>` : ''}<span class="faint">${since(t.created)}</span></div><div class="ti">${esc(t.title || t.id)}</div><span class="now${t.reason ? ' why' : ''}">${esc(why)}</span></div>${stuck ? `<div class="wkb"><button class="btn sm ok" data-rerun="${esc(stuck)}">Run again</button><button class="btn sm" data-stoptask="${esc(t.id)}">Stop</button></div>` : `<button class="btn sm" data-stoptask="${esc(t.id)}">Stop</button>`}</div>`;
+}
+function jobGroup(j, work, check, wait) {
+  const mine = (t) => t.job === j.id, live = ['approved', 'working'].includes(j.status);
+  const w = wait.filter(mine), held = w.some((t) => t.reason && !/^Waiting for/.test(t.reason));
+  return `<div class="wkgrp"><div class="wkjob" data-job="${esc(j.id)}">${icon('briefcase')}<span class="jt">${esc(j.title || j.id)}</span><span class="jn">${j.done}/${j.total}${live ? '' : j.status === 'done' ? ' done' : ' stopped'}</span>${live ? `${held ? `<button class="btn sm ok" data-jobact="start" data-of="job" data-id="${esc(j.id)}">Start</button>` : ''}<button class="btn sm" data-jobact="stop" data-of="job" data-id="${esc(j.id)}">Stop</button>` : ''}</div>`
+    + work.filter(mine).map(workRow).join('') + check.filter(mine).map(checkRow).join('') + w.map((t) => waitRow(t, work, wait)).join('') + (shownPush(j) ? pushLine(j.push, j.id, 'job') : '') + '</div>';
+}
+const shownPush = (j) => pushShown(j.push);
 function renderWork() {
   let el = $('#work');
   if (!el) { el = document.createElement('div'); el.id = 'work'; document.body.append(el); }
   const work = S.tasks || [], cut = S.interrupted || [], wait = S.waiting || [], office = S.view === 'office';
-  if (!work.length && !cut.length && !wait.length) workPop = false;
-  el.hidden = !((work.length || cut.length || wait.length) && (office || workPop));
+  const jobs = softJobs(), check = S.checking || [], small = softSmall(), inJob = new Set(jobs.map((j) => j.id));
+  if (!hasBoard()) workPop = false;
+  el.hidden = !(hasBoard() && (office || workPop));
   if (el.hidden) return;
   el.className = office ? `board${workMin ? ' min' : ''}` : 'pop';
   if (office) el.style.left = '';
   else { const r = $('#stat').getBoundingClientRect(); el.style.left = `${Math.max(8, Math.min(r.left - 10, innerWidth - 338))}px`; }
   const heads = [...new Set(work.map((t) => t.staff))].map(personOf).filter(Boolean).slice(0, 5).map((p) => av(p)).join('');
   const open = !office || !workMin;
-  const label = [work.length ? `${work.length} working` : '', cut.length ? `${cut.length} interrupted` : '', wait.length ? `${wait.length} waiting` : ''].filter(Boolean).join(', ');
-  el.innerHTML = `<div class="wkh" data-work="${office ? 'fold' : 'close'}" title="${office ? (open ? 'Fold' : 'Show the list') : 'Close'}"><i class="d ${work.length ? 'working' : 'waiting'}"></i><b>${label}</b><span class="heads">${heads}</span>${icon(office ? 'chevron-down' : 'x')}</div>`
-    + (open ? `<div class="wkl">${work.map((t) => {
-      const p = personOf(t.staff) || { name: t.staff }, asked = t.from && t.from !== 'pa' && t.from !== t.staff ? personOf(t.from) : null;
-      return `<div class="wk" data-task="${esc(t.id)}">${p.colour ? av(p) : ''}<div class="sq"><div class="l1"><b>${esc(p.name)}</b><span class="faint">${since(t.created)}</span></div><div class="ti">${esc(t.title || t.id)}${asked ? ` <span class="faint">(asked by ${esc(asked.name)})</span>` : ''}</div><span class="now">${esc(t.step || 'Starting')}</span></div><button class="btn sm" data-stoptask="${esc(t.id)}">Stop</button></div>`;
-    }).join('')}${wait.length ? `<div class="wkcut wkwait">Waiting</div>${wait.map((t) => {
-      const p = t.staff && personOf(t.staff);
-      const names = (t.waitingFor || []).map((id) => { const r = work.find((x) => x.id === id) || wait.find((x) => x.id === id); return r && r.staff ? nameOfStaff(r.staff) : r && r.title ? r.title : id; });
-      const stuck = (t.blockedBy || [])[0];
-      const why = stuck ? 'Stuck: a task it needs was stopped or failed' : names.length ? `Waiting for ${names.join(', ')}` : t.staff && work.some((x) => x.staff === t.staff) ? `After ${nameOfStaff(t.staff)}'s current task` : !t.staff && t.role ? `Next free ${t.role}` : `In line (at most ${S.limit} work at once)`;
-      return `<div class="wk cut" data-task="${esc(t.id)}">${p && p.colour ? av(p, 'grey') : t.role && !p ? `<span class="badge">${esc(t.role)}</span>` : ''}<div class="sq"><div class="l1">${p || t.staff ? `<b>${esc(p ? p.name : t.staff)}</b>` : ''}<span class="faint">${since(t.created)}</span></div><div class="ti">${esc(t.title || t.id)}</div><span class="now">${esc(why)}</span></div>${stuck ? `<div class="wkb"><button class="btn sm ok" data-rerun="${esc(stuck)}">Run again</button><button class="btn sm" data-stoptask="${esc(t.id)}">Stop</button></div>` : `<button class="btn sm" data-stoptask="${esc(t.id)}">Stop</button>`}</div>`;
-    }).join('')}` : ''}${cut.length ? `<div class="wkcut">Stopped by a restart</div>${cut.map((t) => {
+  const label = [work.length ? `${work.length} working` : '', check.length ? `${check.length} checking` : '', cut.length ? `${cut.length} interrupted` : '', wait.length ? `${wait.length} waiting` : '', jobs.length ? `${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'}` : '', small.length ? `${small.length} to push` : ''].filter(Boolean).join(', ');
+  const loose = (t) => !inJob.has(t.job); // tasks of a job on the board sit under it; the rest are listed as before
+  const lw = wait.filter(loose);
+  const html = `<div class="wkh" data-work="${office ? 'fold' : 'close'}" title="${office ? (open ? 'Fold' : 'Show the list') : 'Close'}"><i class="d ${work.length ? 'working' : 'waiting'}"></i><b>${label}</b><span class="heads">${heads}</span>${icon(office ? 'chevron-down' : 'x')}</div>`
+    + (open ? `<div class="wkl">${jobs.map((j) => jobGroup(j, work, check, wait)).join('')}${work.filter(loose).map(workRow).join('')}${check.filter(loose).map(checkRow).join('')}${lw.length ? `<div class="wkcut wkwait">Waiting</div>${lw.map((t) => waitRow(t, work, wait)).join('')}` : ''}${small.length ? `<div class="wkcut wkwait">Finished tasks</div>${small.map((t) => `<div class="wk"><div class="sq"><div class="ti">${esc(t.title || t.id)}</div></div></div>${pushLine(t.push, t.id, 'task')}`).join('')}` : ''}${cut.length ? `<div class="wkcut">Stopped by a restart</div>${cut.map((t) => {
       const p = personOf(t.staff) || { name: t.staff };
       return `<div class="wk cut">${p.colour ? av(p, 'grey') : ''}<div class="sq"><div class="l1"><b>${esc(p.name)}</b><span class="faint">${t.finished ? when(t.finished) : ''}</span></div><div class="ti">${esc(t.title || t.id)}</div></div><div class="wkb"><button class="btn sm ok" data-rerun="${esc(t.id)}">Run again</button><button class="btn sm" data-dismiss="${esc(t.id)}">Dismiss</button></div></div>`;
     }).join('')}` : ''}</div>` : '');
+  if (el._html === html) return; // nothing changed: leave the page alone (keeps the scroll place and a hover or click in progress)
+  const list = $('.wkl', el), top = list ? list.scrollTop : 0;
+  el.innerHTML = html; el._html = html;
+  const nl = $('.wkl', el); if (nl && top) nl.scrollTop = top;
 }
+// Stop, start or push on a job row (or a small task's row).
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-jobact]'); if (!b) return;
+  b.disabled = true;
+  const { jobact: what, of, id } = b.dataset, say = { stop: 'The job was stopped.', start: 'Starting the job.', push: 'Asked. The card is in Needs your OK.' };
+  api(`${of === 'task' ? 'tasks' : 'jobs'}/${encodeURIComponent(id)}/${what}`, 'POST').then(() => { toast(say[what]); loadJobs(); loadTasks(); refresh(['approvals']).catch(() => {}); }, (er) => { b.disabled = false; toast(er.message, true); });
+});
 document.addEventListener('click', (e) => {
   const r = e.target.closest('[data-rerun],[data-dismiss]'); if (!r) return;
   r.disabled = true;
@@ -850,7 +910,7 @@ function renderUsage() {
 document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-work],#stat');
   if (!t) { if (workPop && !e.target.closest('#work')) { workPop = false; renderWork(); } return; }
-  if (!(S.tasks || []).length && !(S.interrupted || []).length && !(S.waiting || []).length) { toast('Nobody is working on a task right now'); return; }
+  if (!hasBoard()) { toast('Nobody is working on a task right now'); return; }
   const want = t.id === 'stat' ? 'toggle' : t.dataset.work;
   if (S.view === 'office') workMin = want === 'open' ? false : !workMin;
   else workPop = want === 'open' ? true : want === 'close' ? false : !workPop;
@@ -888,7 +948,8 @@ document.addEventListener('click', (e) => {
   else if (t.id === 'okStat' || t.hasAttribute('data-oktoggle')) { S.okOpen = !S.okOpen; renderOk(); renderChats(); }
   else if (t.dataset.ok) {
     t.disabled = true;
-    act(() => api(`approvals/${encodeURIComponent(t.dataset.ok)}/decide`, 'POST', { decision: t.dataset.d }), t.dataset.d === 'approved' ? 'Approved. The staff will see it.' : 'Rejected.')
+    const said = { approved: 'Approved. The staff will see it.', accept: 'Accepted.', again: 'One more round started.', stop: 'The task was stopped.' };
+    act(() => api(`approvals/${encodeURIComponent(t.dataset.ok)}/decide`, 'POST', { decision: t.dataset.d }), said[t.dataset.d] || 'Rejected.')
       .then(() => refresh(['approvals']), () => { t.disabled = false; });
   }
 });
@@ -902,7 +963,12 @@ async function refresh(areas) {
 
 // The work board's data: who is working, who is waiting and why.
 function loadTasks() {
-  return api('tasks').then((r) => { S.tasks = r.active.map((a) => ({ ...a, ...(r.list.find((t) => t.id === a.id) || {}) })); S.interrupted = r.interrupted || []; S.waiting = r.waiting || []; S.limit = r.limit; renderChats(); }).catch(() => {});
+  return api('tasks').then((r) => { S.tasks = r.active.map((a) => ({ ...a, ...(r.list.find((t) => t.id === a.id) || {}) })); S.interrupted = r.interrupted || []; S.waiting = r.waiting || []; S.checking = r.checking || []; S.small = r.list.filter((t) => t.push); S.limit = r.limit; renderChats(); }).catch(() => {});
+}
+// Software offices: the jobs for the work board (a business office never asks).
+function loadJobs() {
+  if (S.office.type !== 'software') return Promise.resolve();
+  return api('jobs').then((r) => { S.jobs = r; renderWork(); }).catch(() => {});
 }
 // Live refresh: the server says which part of the office folder changed.
 function live() {
@@ -934,6 +1000,7 @@ function live() {
     });
   });
   es.addEventListener('doctools', (e) => { S.doctools = JSON.parse(e.data); const l = $('.dtline'); if (l) l.outerHTML = docToolsLine(); }); // in place: keeps unsaved edits
+  es.addEventListener('jobs', (e) => { if (S.office.type === 'software') { S.jobs = JSON.parse(e.data); renderWork(); } });
   es.addEventListener('usage', (e) => { S.usage = JSON.parse(e.data); renderUsage(); });
   es.addEventListener('tasks', (e) => { const act = JSON.parse(e.data); loadTasks(); S.tasks = act; renderChats(); });
   es.addEventListener('chatlive', (e) => { const { id, step, text } = JSON.parse(e.data); const c = chatOf(id); c.live = { step, text }; if (c.running && !c.since) c.since = Date.now(); renderLive(id); });
@@ -947,7 +1014,9 @@ function live() {
   es.addEventListener('changed', (e) => {
     const areas = JSON.parse(e.data).map((a) => (a === 'office' ? ['office', 'staff'] : a === 'staff' ? ['staff', 'office'] : [a])).flat();
     if (areas.includes('tasks')) loadTasks(); // a task file was added, stopped or finished: the waiting list moves
-    refresh([...new Set(areas)].filter((a) => a !== 'events')).catch(() => {});
+    if (areas.includes('jobs')) loadJobs(); // a job file or its push note changed
+    const known = [...new Set(areas)].filter((a) => ['office', 'staff', 'projects', 'inbox', 'approvals'].includes(a));
+    if (known.length) refresh(known).catch(() => {});
   });
   es.onopen = () => { fails = 0; if (bar) { bar.remove(); bar = null; load().then(render); } };
   es.onerror = () => {
@@ -960,7 +1029,8 @@ function live() {
   const run = await api('chats').catch(() => ({ running: [] }));
   const tk = await api('tasks').catch(() => ({ active: [], list: [] }));
   S.tasks = tk.active.map((a) => ({ ...a, ...(tk.list.find((t) => t.id === a.id) || {}) }));
-  S.interrupted = tk.interrupted || []; S.waiting = tk.waiting || []; S.limit = tk.limit;
+  S.interrupted = tk.interrupted || []; S.waiting = tk.waiting || []; S.checking = tk.checking || []; S.small = (tk.list || []).filter((t) => t.push); S.limit = tk.limit;
+  await loadJobs();
   run.running.forEach((id) => { chatOf(id).running = true; });
   go(location.hash.slice(1) || 'office');
   await Promise.all(V.open.map(async (id) => { if (!personOf(id)) return; const h = await api(`chat/${id}`).catch(() => null); if (h) Object.assign(chatOf(id), { messages: h.messages, running: h.running, loaded: true }); }));
