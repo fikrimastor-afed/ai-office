@@ -323,6 +323,8 @@ body.ok-open #wins{right:456px}
 .cmd{display:flex;gap:8px;align-items:flex-start;border:1px solid var(--line2);border-radius:var(--rs);padding:6px 8px;line-height:1.4;font-size:12px;cursor:pointer}
 .cmd input{margin-top:2px}
 .cmd b{font-weight:600}
+.cmdmode{display:grid;grid-template-columns:1fr;gap:6px}
+.dim{opacity:.45}
 .wstrip.work{background:var(--green-soft);border-bottom-color:var(--green-line)}
 .wstrip.work > svg.ic{color:var(--green)}
 .wstrip.work .sq b{color:var(--green)}
@@ -425,6 +427,37 @@ select.in{height:32px;padding:0 6px;background:var(--panel)}
 .wkcut{padding:6px 12px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--amber);background:var(--warn-bg2);border-bottom:1px solid var(--line2)}
 .wk.cut .wkb{display:flex;flex-direction:column;gap:4px}
 .wk.cut .ti{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.wkwait{color:var(--muted);background:var(--line2)}
+/* jobs on the work board (software offices) */
+.wkjob{display:flex;align-items:center;gap:8px;padding:8px 10px 8px 12px;background:var(--acc-soft);border-bottom:1px solid var(--line2)}
+.wkjob > svg.ic{color:var(--acc)}
+.wkjob .jt{flex:1;min-width:0;font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wkjob .jn{font-size:12px;color:var(--muted);white-space:nowrap}
+.wk.chk .sq .ti{overflow-wrap:anywhere}
+.wk .now.why{white-space:normal;overflow:visible}
+.wk .now.why:before{content:none}
+.wkpush{display:flex;align-items:center;gap:9px;padding:7px 10px 7px 14px;border-bottom:1px solid var(--line2);font-size:12px}
+.wkpush > svg.ic{color:var(--muted)}
+.wkpush .sq{flex:1;min-width:0;line-height:1.4}
+.wkpush .sq b{font-weight:600}
+.wkpush.pushed > svg.ic{color:var(--green)}
+.wkpush.waiting > svg.ic{color:var(--amber)}
+.wkpush.failed > svg.ic,.wkpush.blocked > svg.ic{color:var(--red)}
+.wkpush .now{display:block;color:var(--muted);font-size:12px}
+.wkpush .now.why{white-space:normal;overflow-wrap:anywhere}
+/* cards in Needs your OK: plan lists its tasks, rounds and push keep their lines */
+.okc.mono{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;font-size:11px;max-height:220px;background:var(--line2);border-radius:var(--rs);padding:8px 10px;margin-top:6px}
+.okc.plan{white-space:normal;max-height:260px}
+.okc.plan .pt{position:relative;padding-left:12px;overflow-wrap:anywhere}
+.okc.plan .pt:before{content:"";position:absolute;left:2px;top:.65em;width:4px;height:4px;border-radius:50%;background:var(--acc)}
+.okc.plan .gap{height:6px}
+.okb.wrapb{flex-wrap:wrap}
+.okdamaged{display:flex;gap:8px;align-items:flex-start;padding:10px 14px;background:var(--amber-soft);color:var(--warn-ink);border-bottom:1px solid var(--line2);font-size:12px;line-height:1.45}
+.okdamaged svg.ic{margin-top:1px;color:var(--amber)}
+.pferr{margin-top:8px;padding:8px 10px;border-radius:var(--rs);background:var(--red-soft);color:var(--red);font-size:12px;line-height:1.45}
+.pferr[hidden]{display:none}
+.wkgrp .wk .ti{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.wkgrp:last-child > :last-child{border-bottom:0}
 
 /* responsive layout. 1199: top bar drops the company name, host and separator. 1099: split panes stack (list above detail) and the staff "Now doing" column goes.
    639: phone. Tabs and stat become icon/number only, the office hint and legend go. Chat windows reserve page width from 1200px up (see --chat-w in renderChats). */

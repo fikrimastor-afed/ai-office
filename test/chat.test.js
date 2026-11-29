@@ -11,7 +11,7 @@ fs.mkdirSync(bin);
 const fake = `
 const fs = require('fs');
 const a = process.argv.slice(2);
-fs.appendFileSync(${JSON.stringify(path.join(tmp, 'calls.jsonl'))}, JSON.stringify({ args: a, cwd: process.cwd() }) + '\\n');
+fs.appendFileSync(${JSON.stringify(path.join(tmp, 'calls.jsonl'))}, JSON.stringify({ args: a, cwd: process.cwd(), who: process.env.AI_OFFICE_WHO }) + '\\n');
 const msg = a[a.indexOf('-p') + 1];
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
 out({ type: 'system', subtype: 'init', session_id: 'sess-1' });
@@ -43,7 +43,7 @@ process.env.PATH = `${bin}${path.delimiter}${process.env.PATH}`;
 
 const G = require('../lib/generate');
 const D = require('../lib/defaults');
-const { Chats } = require('../lib/chat');
+const { Chats, access } = require('../lib/chat');
 const dir = path.join(tmp, 'office');
 G.writeOffice(dir, G.buildConfig({ company: 'Kedai Ali', pa: 'Hana', staff: D.STAFF.slice(0, 2).map(({ name, role, job }) => ({ name, role, job })) }));
 
@@ -143,6 +143,7 @@ const test = async (name, fn) => { await fn(); n++; console.log(`ok ${n} ${name}
     chats.send('siti', 'hi');
     await idle('siti');
     const c = calls().pop();
+    assert.strictEqual(c.who, 'siti', 'a staff run is never marked pa');
     const allowed = c.args[c.args.indexOf('--allowedTools') + 1].split(',');
     const T = require('../lib/templates');
     assert.deepStrictEqual(allowed, [...T.officeRules(dir), ...T.officeRules(ext)]);
@@ -186,6 +187,73 @@ const test = async (name, fn) => { await fn(); n++; console.log(`ok ${n} ${name}
     chats.send('pa', 'hello again');
     await idle('pa');
     assert.ok(!calls().pop().args.includes('--resume'), 'fresh start');
+  });
+
+  await test('the manager gets Bash and the GitHub note only when GitHub is ticked', async () => {
+    const f = path.join(dir, 'office.json');
+    const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
+    const tools = () => { const c = calls().pop(); return [c.args[c.args.indexOf('--tools') + 1], c.args[c.args.indexOf('--append-system-prompt') + 1]]; };
+    chats.send('pa', 'any issue?'); await idle('pa');
+    assert.strictEqual(calls().pop().who, 'pa', 'the manager run is marked');
+    let [t, note] = tools();
+    assert.ok(!t.includes('Bash')); assert.ok(!/gh issue view/.test(note));
+    cfg.pa.commands = ['github', 'git']; fs.writeFileSync(f, JSON.stringify(cfg));
+    chats.send('pa', 'look up issue 12'); await idle('pa');
+    [t, note] = tools();
+    assert.ok(t.split(',').includes('Bash')); assert.match(note, /gh issue view 12 --repo owner\/name/); assert.match(note, /hand command work to them/i);
+    cfg.pa.commands = ['git']; fs.writeFileSync(f, JSON.stringify(cfg));
+    chats.send('pa', 'again'); await idle('pa');
+    assert.ok(!tools()[0].includes('Bash'), 'only github counts');
+    delete cfg.pa.commands; fs.writeFileSync(f, JSON.stringify(cfg));
+  });
+
+  await test('an Auto staff chat run starts in auto mode with the settings; everyone else is unchanged', async () => {
+    const f = path.join(dir, 'office.json');
+    const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
+    const setAuto = (id) => fs.writeFileSync(f, JSON.stringify({ ...cfg, staff: cfg.staff.map((s) => (s.id === id ? { ...s, commandMode: 'auto' } : s)) }));
+    const run = async (who) => { chats.send(who, 'hello ' + who); await idle(who); return calls().pop(); };
+    const val = (c, k) => c.args[c.args.indexOf(k) + 1];
+    fs.writeFileSync(f, JSON.stringify(cfg));
+    const before = await run(cfg.staff[0].id);
+    setAuto(cfg.staff[1].id);
+    const auto = await run(cfg.staff[1].id);
+    assert.strictEqual(val(auto, '--permission-mode'), 'auto');
+    assert.ok(val(auto, '--tools').split(',').includes('Bash'));
+    assert.ok(!val(auto, '--allowedTools').split(',').includes('Bash'), 'Bash stays with the guard and the check');
+    const st = JSON.parse(val(auto, '--settings')); assert.ok(st.autoMode);
+    assert.ok(st.autoMode.environment[1].includes(JSON.stringify(path.resolve(dir))));
+    const autoNote = val(auto, '--append-system-prompt');
+    assert.match(autoNote, /one plain command at a time \(no \| ; > < \$ or &/); assert.match(autoNote, /run it again in the plain form\./);
+    assert.doesNotMatch(autoNote, /another spelling/);
+    assert.ok(autoNote.includes('run it with node "<script>.cjs" (no node -e'), 'Office documents for Auto: no "nothing else is allowed"');
+    assert.doesNotMatch(autoNote, /nothing else is allowed/);
+    const other = await run(cfg.staff[0].id);
+    assert.deepStrictEqual(other.args, before.args, 'a non-Auto staff run is the same with or without an Auto colleague');
+    assert.strictEqual(val(other, '--permission-mode'), 'default'); assert.ok(!other.args.includes('--settings'));
+    assert.match(val(other, '--append-system-prompt'), /run it with exactly node "<script>\.cjs" \(nothing else is allowed: no node -e/, 'listed staff text unchanged');
+    const pa = await run('pa');
+    assert.strictEqual(val(pa, '--permission-mode'), 'default'); assert.ok(!pa.args.includes('--settings'));
+    assert.match(access(dir, 'pa').note, /any command the work needs, checked by Claude Code/);
+    assert.match(access(dir, 'pa').note, /\(for a staff on Auto, Claude Code checks commands that are not on a list\)/);
+    assert.strictEqual(access(dir, 'pa').auto, false);
+    console.log(JSON.stringify(auto.args)); console.log(JSON.stringify(st));
+    fs.writeFileSync(f, JSON.stringify(cfg));
+    const plainNote = access(dir, 'pa').note; // no Auto staff: no Auto clause
+    assert.ok(!/Auto/.test(plainNote));
+    assert.ok(plainNote.includes('A guard checks every command: it must be on their list, run in the office'));
+  });
+
+  await test('git files are Edit-denied in linked folders, project repos and worktrees, for staff and the manager', async () => {
+    const T = require('../lib/templates');
+    const ext = path.join(tmp, 'git linked'); fs.mkdirSync(ext);
+    const f = path.join(dir, 'office.json'), cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
+    cfg.linked = [{ path: ext, label: 'Repo' }]; fs.writeFileSync(f, JSON.stringify(cfg));
+    const r = T.rulePath(path.resolve(dir)), want = [`Edit(${T.rulePath(ext)}/.git/**)`, `Edit(${r}/projects/*/code/.git/**)`, `Edit(${r}/projects/*/code/.git)`, `Edit(${r}/worktrees/*/.git)`];
+    for (const who of ['siti', 'pa']) for (const w of want) assert.ok(access(dir, who).denied.includes(w), `${who}: ${w}`);
+    chats.send('siti', 'hi');
+    await idle('siti');
+    const c = calls().pop(), denied = c.args[c.args.indexOf('--disallowedTools') + 1].split(',');
+    for (const w of want) assert.ok(denied.includes(w), `run: ${w}`);
   });
 
   fs.rmSync(tmp, { recursive: true, force: true });

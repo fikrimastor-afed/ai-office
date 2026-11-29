@@ -26,9 +26,25 @@ office in your browser, and you approve anything important before it leaves the 
 
 File paths in the chat are links: click one and the file opens in its app (PowerPoint, Excel, your browser).
 
+## Software house
+
+Choose "software" at setup (right after the company name) and the office is a software team instead of a
+business team. The manager becomes your tech lead, and the default team is Zara (Product Analyst), Irfan
+(Backend Engineer), Wei Jie (Frontend Engineer), Priya (QA Engineer) and Hakim (Reviewer). Arif (DevOps
+Engineer) and Sofia (Designer) are optional. The type cannot be changed later.
+
+- The code lives in a linked project folder, not inside the office. Engineers start with Git and npm commands ticked, the Reviewer with Git.
+- The tech lead can look up a GitHub issue, pull request or project item by number, read only. It is a tick box on the manager's card (on in a software office), works in the dashboard chat and needs `gh` logged in.
+- Staff are not allowed to push or publish. The office pushes one finished branch to `origin` only after your OK on a card, with your own git login. It never opens a pull request.
+- In a terminal, Claude Code agent teams are on by default (experimental; switch in Settings > General). Your own Claude skills work as usual there.
+- A feature is a job with a plan you approve first. Each coding task gets its own branch and its own copy of the project. The office runs the project's tests (a command you set on the Projects page) and a review before a task counts as done, merges it into the job's branch, and asks you before anything is pushed.
+- These protections stop mistakes and bad instructions in ordinary commands. They do not stop staff who deliberately write and run a script, and the test command runs your project's own scripts as you. Read "What the protections do and do not do" in the generated `OFFICE.md` before you use it on a project you care about.
+- Coming next: budgets.
+
 ## What you need
 
 - [Claude Code](https://claude.com/claude-code), logged in with your Claude account (Pro or Max).
+- Optional: the GitHub `gh` tool, logged in, so the manager can look up an issue or pull request by number (software house).
 - Nothing else. The installer finds Node.js or puts a private copy in your home folder, and the office
   installs its own document tools the first time it starts.
 
@@ -56,7 +72,7 @@ The dashboard opens at http://localhost:4747.
 
 | Where | What |
 |---|---|
-| **Office** | The live office. Who is working, on what, and who waits for you. The work board (top left) lists every running task with a Stop button. |
+| **Office** | The live office. Who is working, on what, and who waits for you. The work board (top left) lists every running task with a Stop button, and the tasks that are waiting (for other tasks, a free staff or a free place) with the reason. |
 | **Chat** (bottom right) | Talk to the manager, or to any staff directly. The manager gets a summary of direct chats. |
 | **Needs your OK** (top right) | Anything that leaves the office (sending an email, a quotation, recording a payment) waits here for Approve or Reject. You can set an action to Always allow. |
 | **Staff** | Each person's job, rules, look, model and effort, and the commands they may run. |
@@ -84,7 +100,7 @@ Claude usage at API prices. On a Claude subscription you are not billed this; it
 |---|---|
 | Files | Only the office folder and folders you link (Settings, or per project). Everything else is refused. |
 | Office rules | Staff cannot change their own rules, the office settings or the approvals log. |
-| Commands | Only what you tick per staff (git, npm, composer, Laravel, Office documents), checked by a small guard script before every command, and only in the office or a linked folder. Never from the dashboard: `git push`, `reset --hard`, deleting with `rm`, `curl`, `sudo` and similar. |
+| Commands | Only what you tick per staff (git, npm, pnpm, Yarn, Python, Go, Rust, composer, Laravel, Office documents, GitHub read only; GitHub also for the manager, on the manager's card), checked by a small guard script before every command, and only in the office or a linked folder. Never from the dashboard: `git push`, `reset --hard`, deleting with `rm`, `curl`, `sudo` and similar. A staff can also be set to Auto, where Claude Code judges each command; the office still refuses push, publish and deleting, but Auto is less strict than the ticked list: a script the staff writes can still push or delete. |
 | Office documents | Staff may run `node` only on a script saved inside the office. |
 | Actions that leave the office | Ask first by default (Needs your OK). |
 | Your data | Stays in your office folder. The dashboard listens on your own computer only (localhost). AI Office stores no logins or passwords. |
