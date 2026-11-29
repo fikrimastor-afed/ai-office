@@ -613,6 +613,30 @@ try {
       assert.strictEqual(G(d, 'log', '-1', '--format=%an <%ae>', 'office/b8own'), 'Boss <boss@example.com>', 'the user\'s own identity is used');
     } finally { for (const [k, v] of [['GIT_CONFIG_GLOBAL', keep.g], ['GIT_CONFIG_NOSYSTEM', keep.s]]) if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   });
+  test('B11: with no git email set, $EMAIL is used, never the office\'s fallback email', () => {
+    const d = mk('b11e'); const base = R.state(d).branch, own = W('b11e');
+    assert(R.addWorktree(d, own, 'office/b11e', base, root).ok);
+    const keep = { g: process.env.GIT_CONFIG_GLOBAL, s: process.env.GIT_CONFIG_NOSYSTEM, e: process.env.EMAIL }, empty = path.join(tmp, 'b11e-empty-config'); fs.writeFileSync(empty, '');
+    process.env.GIT_CONFIG_GLOBAL = empty; process.env.GIT_CONFIG_NOSYSTEM = '1'; process.env.EMAIL = 'me@env.example';
+    try {
+      G(d, 'config', '--unset', 'user.email');
+      fs.writeFileSync(path.join(own, 'x.txt'), 'x'); const c = R.commitAll(d, own, 'office/b11e', root, 'x'); assert(c.ok && c.committed, c.err);
+      assert.strictEqual(G(d, 'log', '-1', '--format=%an <%ae>', 'office/b11e'), 't <me@env.example>');
+    } finally { for (const [k, v] of [['GIT_CONFIG_GLOBAL', keep.g], ['GIT_CONFIG_NOSYSTEM', keep.s], ['EMAIL', keep.e]]) if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  });
+  test('A2: a worktree in the middle of a rebase of the job branch has it open: no merge moves it', () => {
+    const d = mk('a2rb'); const base = R.state(d).branch;
+    G(d, 'branch', 'office/rj', base); const t = W('a2rbt'); assert(R.addWorktree(d, t, 'office/a2rbt', base, root).ok);
+    fs.writeFileSync(path.join(t, 't.txt'), 't'); assert(R.commitAll(d, t, 'office/a2rbt', root, 't').ok);
+    const mine = path.join(tmp, 'a2rb-mine'); G(d, 'worktree', 'add', '-q', mine, 'office/rj');
+    fs.writeFileSync(path.join(mine, 'm.txt'), 'm'); G(mine, 'add', '-A'); G(mine, 'commit', '-q', '-m', 'm');
+    assert(!R.git(mine, ['rebase', '-x', 'false', 'HEAD~1']).ok, 'the rebase stops');
+    assert.strictEqual(R.listWorktrees(d).find((w) => w.dir.endsWith('a2rb-mine')).branch, '', 'git lists it as detached');
+    assert.strictEqual(R.openIn(d, ['office/rj']).length, 1);
+    const before = G(d, 'rev-parse', 'office/rj'), r = R.merge(d, 'office/rj', 'office/a2rbt');
+    assert(!r.ok && r.open, 'refused while the rebase is open'); assert.strictEqual(G(d, 'rev-parse', 'office/rj'), before);
+    G(mine, 'rebase', '--abort'); assert.strictEqual(R.openIn(d, ['office/rj']).length, 1, 'open again as a branch');
+  });
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

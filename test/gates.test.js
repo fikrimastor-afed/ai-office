@@ -1903,6 +1903,15 @@ const t = setInterval(() => { if (fs.existsSync(${JSON.stringify(pidFile)}) && O
     assert.strictEqual(e.status('s2'), 'done', e.tasks.read('s2').result); assert.strictEqual(show(d, 'office/s1:g.txt'), 'from s2');
   });
 
+  await test('B5b: the conflict marker check works whatever diff prefix the user\'s git config sets', async () => {
+    const { e, d } = wave('wb5');
+    git(d, 'branch', 'office/j1'); git(d, 'checkout', '-q', '-b', 'mk'); fs.writeFileSync(path.join(d, 'm.txt'), '<<<<<<< HEAD\n'); git(d, 'add', '-A'); git(d, 'commit', '-q', '-m', 'm');
+    const sha = git(d, 'rev-parse', 'HEAD'); git(d, 'checkout', '-q', 'main');
+    assert.deepStrictEqual(e.gates.markers({ repo: d, into: 'office/j1' }, sha), ['m.txt']);
+    git(d, 'config', 'diff.noprefix', 'true'); assert.deepStrictEqual(e.gates.markers({ repo: d, into: 'office/j1' }, sha), ['m.txt']);
+    git(d, 'config', 'diff.mnemonicPrefix', 'true'); git(d, 'config', 'diff.noprefix', 'false'); assert.deepStrictEqual(e.gates.markers({ repo: d, into: 'office/j1' }, sha), ['m.txt']);
+  });
+
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log(`\n${n} gates tests passed`);
 })().catch((e) => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* left */ } console.error(e); process.exit(1); });
